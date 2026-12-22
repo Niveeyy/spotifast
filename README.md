@@ -9,6 +9,8 @@
   The original project is <a href="https://github.com/crmne/spotifast">crmne/spotifast</a>. Its downloads do <strong>not</strong> include these changes. Please don't report problems with this fork to the original project.</p>
 </blockquote>
 
+<p><strong>Personal project:</strong> I built this for myself and just wanted to share it. I may not update it or respond to bug reports. Use it at your own risk.</p>
+
 <h2>What's different</h2>
 <ul>
   <li>Spotify tracks keep playing through <strong>Spotify Soloist</strong>.</li>
