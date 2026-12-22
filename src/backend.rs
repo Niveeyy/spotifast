@@ -46,16 +46,10 @@ const AUDIOBOOK_BATCH: usize = 50;
 const RADIO_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The songs in `folder` and its subfolders by the `spotify:local:` URIs
-/// they play for, found exactly as the player finds them, so the songs a
-/// playlist lists that will play are the ones shown as playable, and each
-/// one's file can be read for its cover and lyrics.
-fn local_file_uris(
-    folder: &std::path::Path,
-) -> std::collections::HashMap<String, std::path::PathBuf> {
-    librespot_playback::local_file::create_local_file_lookup(&[folder.to_path_buf()])
-        .iter()
-        .map(|(uri, path)| (uri.to_uri(), path.to_path_buf()))
-        .collect()
+/// they play for (MP3, FLAC, MP4, M4P, and M4A), plus any audio files that
+/// could not be matched to a Spotify URI.
+fn scan_local_folder(folder: &std::path::Path) -> crate::local_player::ScanResult {
+    crate::local_player::scan_folder(folder)
 }
 /// Newest episodes read from each saved podcast for Home's podcast shelf.
 const HOME_EPISODES_PER_SHOW: u32 = 5;
@@ -793,9 +787,29 @@ pub enum Command {
         selected:
             std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
     },
-    /// Find the songs in the local files folder, off the UI thread, as the
-    /// player does when it starts.
+    /// Find the songs in the local files folder (MP3, FLAC, MP4, M4P, M4A),
+    /// off the UI thread.
     ScanLocalFiles(std::path::PathBuf),
+    /// Pause Soloist (waiting for acknowledgement) before starting a local
+    /// file, so both players never emit sound simultaneously.
+    PlayLocalAfterPauseSoloist {
+        generation: u64,
+        path: std::path::PathBuf,
+        start_ms: u32,
+        playing: bool,
+        volume: u8,
+        pause_soloist: bool,
+    },
+    /// Stop the standalone local file player (waiting for confirmed silence)
+    /// before starting a Spotify run on Soloist.
+    PlaySoloistAfterStopLocal {
+        generation: u64,
+        request: ApiRequest,
+        shuffle_off: bool,
+        repeat_track: bool,
+    },
+    /// Send a direct command to the standalone local file player.
+    LocalPlayer(crate::local_player::LocalCmd),
     /// Start (or restart) the Web API sign-in in the browser.
     SignIn {
         request: u64,
@@ -820,6 +834,10 @@ pub enum Command {
         config: ProxyConfig,
     },
     Player(PlayerCommand),
+    /// Send an API request straight to the Spotify Web API, bypassing Soloist's
+    /// single-song WS shortcut (used by hybrid playlists so Autoplay cannot
+    /// hijack the transition into a local file).
+    ApiWebOnly(ApiRequest),
     Api(ApiRequest),
     ApiFinished {
         generation: u64,
@@ -1042,11 +1060,15 @@ pub enum Event {
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// The folder picked in the local files dialog; `None` when cancelled.
     LocalFilesFolderChosen(Option<std::path::PathBuf>),
-    /// The songs in `folder`, by the `spotify:local:` URIs they play for.
+    /// The songs in `folder`, by the `spotify:local:` URIs they play for,
+    /// plus any audio files in the folder that could not be matched.
     LocalFiles {
         folder: std::path::PathBuf,
         uris: Arc<std::collections::HashMap<String, std::path::PathBuf>>,
+        unreadable: Arc<Vec<(std::path::PathBuf, String)>>,
     },
+    /// State, progress, end-of-track, or error from the standalone local player.
+    LocalFile(crate::local_player::LocalEvent),
     ProxyRestored {
         config: ProxyConfig,
         password: Option<crate::credentials::ProxyPassword>,
@@ -1933,6 +1955,8 @@ struct Worker {
     soloist_output_volume: crate::soloist::OutputVolume,
     soloist: Option<crate::soloist::Handle>,
     soloist_generation: u64,
+    /// Standalone local audio player used alongside Soloist.
+    local_player: Arc<crate::local_player::LocalPlayer>,
     /// The Soloist key entered this session, kept for later starts in case
     /// the credential store could not save it (#1473). Signing out drops it.
     soloist_session_key: Option<String>,
@@ -2070,10 +2094,22 @@ impl Worker {
         commands: mpsc::UnboundedSender<Command>,
         waker: Waker,
     ) -> Self {
+        let lp_events = events.clone();
+        let lp_waker = waker.clone();
+        let local_player = Arc::new(crate::local_player::LocalPlayer::new(
+            Arc::clone(&engine_config.tap),
+            Arc::clone(&engine_config.eq),
+            engine_config.buffer_ms,
+            Arc::new(move |event| {
+                let _ = lp_events.send(Event::LocalFile(event));
+                lp_waker.wake();
+            }),
+        ));
         Self {
             soloist_output_volume: crate::soloist::OutputVolume::default(),
             soloist: None,
             soloist_generation: 0,
+            local_player,
             soloist_session_key: None,
             #[cfg(not(test))]
             credentials: CredentialStore::new(dirs.clone()),
@@ -2459,17 +2495,104 @@ impl Worker {
                     let waker = self.waker.clone();
                     tokio::spawn(async move {
                         let scanned = folder.clone();
-                        let Ok(uris) =
-                            tokio::task::spawn_blocking(move || local_file_uris(&scanned)).await
+                        let Ok(scan) =
+                            tokio::task::spawn_blocking(move || scan_local_folder(&scanned)).await
                         else {
                             return;
                         };
                         let _ = events.send(Event::LocalFiles {
                             folder,
-                            uris: Arc::new(uris),
+                            uris: Arc::new(scan.uris),
+                            unreadable: Arc::new(scan.unreadable),
                         });
                         waker.wake();
                     });
+                }
+                Command::PlayLocalAfterPauseSoloist {
+                    generation,
+                    path,
+                    start_ms,
+                    playing,
+                    volume,
+                    pause_soloist,
+                } => {
+                    self.local_player.set_latest_generation(generation);
+                    self.local_player.set_volume(volume);
+                    let local_player = Arc::clone(&self.local_player);
+                    let soloist = self
+                        .soloist
+                        .as_ref()
+                        .filter(|_| pause_soloist)
+                        .map(|handle| handle.client.clone());
+                    tokio::spawn(async move {
+                        if let Some(soloist) = soloist {
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(2),
+                                soloist.pause_sync(),
+                            )
+                            .await;
+                        }
+                        if local_player
+                            .latest_generation()
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                            != generation
+                        {
+                            return;
+                        }
+                        local_player.send(crate::local_player::LocalCmd::Load {
+                            generation,
+                            path,
+                            start_ms,
+                            playing,
+                        });
+                    });
+                }
+                Command::PlaySoloistAfterStopLocal {
+                    generation,
+                    request,
+                    shuffle_off,
+                    repeat_track,
+                } => {
+                    self.local_player.set_latest_generation(generation);
+                    let ack = self.local_player.stop_sync();
+                    let local_player = Arc::clone(&self.local_player);
+                    let soloist = self.soloist.as_ref().map(|handle| handle.client.clone());
+                    let commands = self.commands.clone();
+                    tokio::spawn(async move {
+                        let _ = tokio::time::timeout(Duration::from_secs(2), ack).await;
+                        if local_player
+                            .latest_generation()
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                            != generation
+                        {
+                            return;
+                        }
+                        if let Some(soloist) = soloist {
+                            if shuffle_off {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    soloist.set_shuffle_sync(false),
+                                )
+                                .await;
+                            }
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(2),
+                                soloist.set_repeat_sync(repeat_track),
+                            )
+                            .await;
+                        }
+                        if local_player
+                            .latest_generation()
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                            != generation
+                        {
+                            return;
+                        }
+                        let _ = commands.send(Command::ApiWebOnly(request));
+                    });
+                }
+                Command::LocalPlayer(cmd) => {
+                    self.local_player.send(cmd);
                 }
                 Command::ChoosePlaylistCover {
                     id,
@@ -2591,6 +2714,9 @@ impl Worker {
                 Command::Api(request @ ApiRequest::SearchMore { .. }) => {
                     let task = self.dispatch(request);
                     self.search_tasks.push(task);
+                }
+                Command::ApiWebOnly(request) => {
+                    self.dispatch_inner(request, true);
                 }
                 Command::Api(request) => {
                     if let ApiRequest::PlaybackState { seq } = &request {
@@ -5170,9 +5296,13 @@ impl Worker {
 
     /// Cancel requests on sign-out and report completion under their original generation.
     fn dispatch(&self, request: ApiRequest) -> tokio::task::AbortHandle {
-        let soloist = self
-            .soloist
-            .as_ref()
+        self.dispatch_inner(request, false)
+    }
+
+    fn dispatch_inner(&self, request: ApiRequest, bypass_soloist: bool) -> tokio::task::AbortHandle {
+        let soloist = (!bypass_soloist)
+            .then_some(self.soloist.as_ref())
+            .flatten()
             .filter(|handle| {
                 self.api
                     .account()

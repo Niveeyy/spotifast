@@ -119,6 +119,71 @@ impl Client {
         *self.endpoint.write().unwrap_or_else(|e| e.into_inner()) = Endpoint::default();
     }
 
+    pub fn is_active(&self) -> bool {
+        self.endpoint
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .active
+    }
+
+    /// Sends `pause` directly to Soloist and awaits acknowledgement so a local
+    /// file player never starts writing audio while Soloist is still playing.
+    pub async fn pause_sync(&self) -> Result<()> {
+        let (port, active) = {
+            let state = self.endpoint.read().unwrap_or_else(|e| e.into_inner());
+            (state.port, state.active)
+        };
+        if let Some(port) = port
+            && active
+        {
+            let _ = self.rpc(port, json!({"command": "pause"}), None).await?;
+        }
+        Ok(())
+    }
+
+    /// Sets Soloist's shuffle state directly and awaits acknowledgement.
+    pub async fn set_shuffle_sync(&self, enabled: bool) -> Result<()> {
+        let port = self
+            .endpoint
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .port;
+        if let Some(port) = port {
+            let _ = self
+                .rpc(port, json!({"command": "set_shuffle", "enabled": enabled}), None)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Sets Soloist's repeat mode directly (track repeat vs off) so Spotifast
+    /// can manage context repeat across mixed local + Spotify playlists.
+    pub async fn set_repeat_sync(&self, track: bool) -> Result<()> {
+        let port = self
+            .endpoint
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .port;
+        if let Some(port) = port {
+            let _guard = self.serial.lock().await;
+            let _ = self
+                .rpc_unlocked(
+                    port,
+                    json!({"command": "set_repeat_context", "enabled": false}),
+                    None,
+                )
+                .await?;
+            let _ = self
+                .rpc_unlocked(
+                    port,
+                    json!({"command": "set_repeat_track", "enabled": track}),
+                    None,
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
     pub async fn dispatch(&self, request: &ApiRequest) -> Option<ApiResponse> {
         let (port, device, active) = {
             let state = self.endpoint.read().unwrap_or_else(|e| e.into_inner());

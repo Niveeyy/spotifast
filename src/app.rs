@@ -306,6 +306,84 @@ pub enum Target {
     Remote(Option<String>),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum HybridOutput {
+    #[default]
+    None,
+    Local,
+    Soloist,
+}
+
+#[derive(Clone, Debug)]
+struct HybridEntry {
+    uri: String,
+    is_local: bool,
+    track: Option<Track>,
+}
+
+struct HybridPlaylist {
+    context_uri: String,
+    entries: Vec<HybridEntry>,
+    /// Indices into `entries` representing current playback order.
+    order: Vec<usize>,
+    /// Current position within `order`.
+    cursor: usize,
+    shuffled: bool,
+    /// Contiguous range `start..end` inside `order` handed to Soloist.
+    soloist_run: Option<(usize, usize)>,
+    soloist_seen_playing: bool,
+    soloist_started_at: Instant,
+    output: HybridOutput,
+    /// Prevent spamming `load_more` for incomplete playlists.
+    requested_more: bool,
+}
+
+struct HybridLocalState {
+    active: bool,
+    generation: u64,
+    uri: String,
+    path: PathBuf,
+    track: Track,
+    playing: bool,
+    loading: bool,
+    position_ms: u32,
+    position_at: Instant,
+    duration_ms: u32,
+    volume_percent: u8,
+    repeat: RepeatMode,
+}
+
+impl Default for HybridLocalState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            generation: 0,
+            uri: String::new(),
+            path: PathBuf::new(),
+            track: Track::default(),
+            playing: false,
+            loading: false,
+            position_ms: 0,
+            position_at: Instant::now(),
+            duration_ms: 0,
+            volume_percent: 70,
+            repeat: RepeatMode::Off,
+        }
+    }
+}
+
+impl HybridLocalState {
+    fn position_now(&self) -> u32 {
+        if self.playing && !self.loading {
+            let elapsed = self.position_at.elapsed().as_millis() as u32;
+            let limit = self.duration_ms.max(self.position_ms);
+            self.position_ms.saturating_add(elapsed).min(limit)
+        } else {
+            self.position_ms
+        }
+    }
+}
+
 struct PendingAlbumQueue {
     id: String,
     label: String,
@@ -879,6 +957,14 @@ pub struct App {
         std::path::PathBuf,
         std::sync::Arc<HashMap<String, std::path::PathBuf>>,
     )>,
+    /// Audio files in the local files folder that could not be matched to a URI.
+    pub local_files_unreadable: std::sync::Arc<Vec<(std::path::PathBuf, String)>>,
+    /// Active hybrid Soloist + local file playlist state.
+    hybrid_playlist: Option<HybridPlaylist>,
+    /// Standalone local player state when a local file is active alongside Soloist.
+    hybrid_local: HybridLocalState,
+    /// Monotonic generation counter for hybrid Soloist <-> local handoffs.
+    hybrid_gen: u64,
     /// Requested shuffle mode, applied to every context until changed.
     shuffle_wanted: bool,
     /// The repeat mode saved by the last run, which the first local load
@@ -1330,7 +1416,7 @@ impl App {
             storage_usage: crate::storage::Usage::default(),
             clearing_audio_cache: false,
             dirs,
-            settings,
+            settings: settings.clone(),
             applied_proxy,
             applied_proxy_preferences,
             pending_proxy_preferences: HashMap::new(),
@@ -1583,6 +1669,14 @@ impl App {
             intent_track: None,
             played_row: None,
             local_files: None,
+            local_files_unreadable: std::sync::Arc::default(),
+            hybrid_playlist: None,
+            hybrid_local: HybridLocalState {
+                volume_percent: volume_to_percent(settings.volume),
+                repeat: RepeatMode::from_api(&session.repeat),
+                ..Default::default()
+            },
+            hybrid_gen: 0,
             shuffle_wanted: session.shuffle_on,
             repeat_wanted: RepeatMode::from_api(&session.repeat),
             shuffle_set_at: None,
@@ -2199,6 +2293,12 @@ impl App {
 
     /// Context shown as playing, including pending local play requests.
     pub fn playing_context_uri(&self) -> Option<String> {
+        if self.hybrid_local.active
+            && let Some(hybrid) = &self.hybrid_playlist
+            && !hybrid.context_uri.is_empty()
+        {
+            return Some(hybrid.context_uri.clone());
+        }
         let remote = self
             .remote
             .as_ref()
@@ -2525,6 +2625,41 @@ impl App {
 
     /// What a device is actually playing, here or elsewhere.
     fn now_playing_live(&self) -> Option<NowPlaying> {
+        if self.hybrid_local.active {
+            let local = &self.hybrid_local;
+            let track = &local.track;
+            let art = self.local_art(&local.uri);
+            return Some(NowPlaying {
+                local: true,
+                device_name: Some(gettext(self.locale, "Local file").into_owned()),
+                device_kind: Some("Computer".into()),
+                uri: local.uri.clone(),
+                id: None,
+                title: track.name.clone(),
+                subtitle: track.artist_names(),
+                artists: track.artists.clone(),
+                album_name: track
+                    .album
+                    .as_ref()
+                    .map(|album| album.name.clone())
+                    .unwrap_or_default(),
+                album_id: None,
+                show_id: None,
+                art_url: art.clone(),
+                art_small: art,
+                duration_ms: local.duration_ms.max(track.duration_ms),
+                position_ms: local.position_now(),
+                playing: local.playing,
+                loading: local.loading,
+                shuffle: self.shuffle_wanted,
+                repeat: local.repeat,
+                volume_percent: local.volume_percent,
+                can_control: true,
+                can_set_volume: true,
+                is_episode: false,
+                resuming: false,
+            });
+        }
         if self.local.is_active() && self.local_transfer_sequence != Some(self.local.track_sequence)
         {
             let track = self.local.track.as_ref()?;
@@ -3118,12 +3253,18 @@ impl App {
                     self.set_local_files_folder(Some(folder));
                 }
                 Event::LocalFilesFolderChosen(None) => {}
-                Event::LocalFiles { folder, uris } => {
+                Event::LocalFiles {
+                    folder,
+                    uris,
+                    unreadable,
+                } => {
                     // A scan of a folder since replaced says nothing now.
                     if self.settings.local_files_folder().as_ref() == Some(&folder) {
                         self.local_files = Some((folder, uris));
+                        self.local_files_unreadable = unreadable;
                     }
                 }
+                Event::LocalFile(event) => self.on_local_file_event(event),
                 Event::PlaylistCoverChosen {
                     id,
                     request,
@@ -4931,6 +5072,38 @@ impl App {
             }
         }
 
+        if self.hybrid_local.active && self.hybrid_local.playing && !self.hybrid_local.loading {
+            // Keep the progress bar moving smoothly without busy-looping.
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        if let Some(hybrid) = &self.hybrid_playlist
+            && hybrid.output == HybridOutput::Soloist
+            && hybrid.soloist_seen_playing
+            && let Some((_, end)) = hybrid.soloist_run
+            && end <= hybrid.order.len()
+            && let Some(remote) = self.remote_fresh()
+            && remote.state.is_playing
+            && let Some(item) = &remote.state.item
+        {
+            let duration = item.duration_ms();
+            let base = remote.state.progress_ms.unwrap_or(0);
+            let elapsed = remote.received_at.elapsed().as_millis() as u32;
+            let pos = base.saturating_add(elapsed);
+            let at_end_of_run = end > 0
+                && hybrid
+                    .order
+                    .get(end - 1)
+                    .and_then(|&idx| hybrid.entries.get(idx))
+                    .is_some_and(|e| e.uri == item.uri());
+            if at_end_of_run && duration > 0 {
+                if pos >= duration.saturating_add(500) {
+                    self.poll_remote(true);
+                } else {
+                    let wait = duration.saturating_sub(pos).saturating_add(250).max(200);
+                    ctx.request_repaint_after(Duration::from_millis(u64::from(wait.min(5000))));
+                }
+            }
+        }
         if self.is_connected() && !self.offline {
             self.poll_remote_if_due();
             if let Some(due) = self.remote_recheck_at
@@ -8930,6 +9103,7 @@ impl App {
                         if uri != previous_uri {
                             self.on_now_playing_changed();
                         }
+                        self.observe_hybrid_soloist_state();
                     }
                     Err(error) => log::debug!("playback state unavailable: {error}"),
                 }
@@ -11269,6 +11443,11 @@ impl App {
             self.queue_recheck_at = Some(Instant::now() + QUEUE_RECHECK);
         }
         let shuffle = shuffle_first || self.shuffle_wanted;
+        if self.try_start_hybrid_play(&request, shuffle) {
+            return;
+        }
+        // Starting ordinary (non-hybrid) playback stops any active local file.
+        self.stop_hybrid();
         if request.offset_uri.is_none()
             && request.offset_position.is_none()
             && request.uris.is_empty()
@@ -11771,6 +11950,21 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
+        if self.hybrid_local.active {
+            let next_playing = !self.hybrid_local.playing;
+            let pos = self.hybrid_local.position_now();
+            self.hybrid_local.playing = next_playing;
+            self.hybrid_local.position_ms = pos;
+            self.hybrid_local.position_at = Instant::now();
+            self.optimistic_playing = Some((next_playing, Instant::now()));
+            let generation = self.hybrid_local.generation;
+            self.backend.send(Command::LocalPlayer(if next_playing {
+                crate::local_player::LocalCmd::Play { generation }
+            } else {
+                crate::local_player::LocalCmd::Pause { generation }
+            }));
+            return;
+        }
         let playing = self.now_playing().map(|now| now.playing);
         match self.target() {
             Target::Local => {
@@ -11842,6 +12036,19 @@ impl App {
     }
 
     fn seek(&mut self, position_ms: u32) {
+        if self.hybrid_local.active {
+            let clamped = position_ms.min(self.hybrid_local.duration_ms.max(position_ms));
+            self.hybrid_local.position_ms = clamped;
+            self.hybrid_local.position_at = Instant::now();
+            let generation = self.hybrid_local.generation;
+            self.backend.send(Command::LocalPlayer(
+                crate::local_player::LocalCmd::Seek {
+                    generation,
+                    position_ms: clamped,
+                },
+            ));
+            return;
+        }
         // Dragging the bar under the remembered song moves the point a press
         // of play will resume from; there is no stream to seek yet.
         if self.now_playing_live().is_none() && self.resume_track.is_some() {
@@ -11894,6 +12101,20 @@ impl App {
 
     fn set_volume(&mut self, percent: u8, settle: bool) {
         let percent = percent.min(100);
+        if self.hybrid_local.active || self.hybrid_playlist.is_some() {
+            self.hybrid_local.volume_percent = percent;
+            self.backend
+                .send(Command::LocalPlayer(crate::local_player::LocalCmd::Volume(
+                    percent,
+                )));
+            if self.hybrid_local.active {
+                self.settings.volume = percent_to_volume(percent);
+                self.settings_dirty = true;
+                self.backend.soloist_output_volume.remember(percent);
+                self.session_dirty = true;
+                return;
+            }
+        }
         // On a Mac, Soloist's player is the audible level until capture takes
         // over and the fader after it. Both keep the level chosen last, so the
         // handover in either direction plays what the slider shows.
@@ -12067,6 +12288,10 @@ impl App {
         }
         self.queue_recheck_at = Some(Instant::now() + QUEUE_RECHECK);
         self.note_shuffle_pending();
+        if self.hybrid_playlist.is_some() {
+            self.hybrid_shuffle_changed(shuffle);
+            return;
+        }
         match self.target() {
             Target::Local => {
                 self.local.shuffle = shuffle;
@@ -12143,6 +12368,10 @@ impl App {
     fn set_repeat(&mut self, mode: RepeatMode) {
         // Next up leaves Spotify's padding out only with Repeat off.
         self.queue_recheck_at = Some(Instant::now() + QUEUE_RECHECK);
+        if self.hybrid_playlist.is_some() {
+            self.hybrid_repeat_changed(mode);
+            return;
+        }
         match self.target() {
             Target::Local => {
                 self.local.repeat = mode;
@@ -12759,16 +12988,723 @@ impl App {
     }
 
     /// Plays a playlist's `spotify:local:` songs from `folder`, or none.
-    /// The player reads the folder when it starts, so it restarts.
+    /// The built-in player reads the folder when it starts, so it restarts
+    /// only when Soloist is not the active playback mode.
     pub(crate) fn set_local_files_folder(&mut self, folder: Option<std::path::PathBuf>) {
         self.settings.local_files_folder = folder
             .as_ref()
             .map(|folder| folder.to_string_lossy().into_owned());
         self.local_files = None;
+        self.local_files_unreadable = std::sync::Arc::default();
         if let Some(folder) = folder {
             self.backend.send(Command::ScanLocalFiles(folder));
         }
-        self.actions.push(Action::RestartEngine);
+        if !self.settings.soloist_enabled {
+            self.actions.push(Action::RestartEngine);
+        }
+    }
+
+    // ---- hybrid Soloist + local file playback ------------------------------
+
+    fn hybrid_target_soloist(&self) -> bool {
+        self.settings.soloist_enabled
+            && !self.local.is_active()
+            && self.targets_own_soloist()
+    }
+
+    fn stop_hybrid(&mut self) {
+        let was_active = self.hybrid_local.active || self.hybrid_playlist.is_some();
+        self.hybrid_playlist = None;
+        if was_active {
+            self.hybrid_gen = self.hybrid_gen.wrapping_add(1);
+            self.hybrid_local.active = false;
+            self.hybrid_local.playing = false;
+            self.hybrid_local.loading = false;
+            self.backend
+                .send(Command::LocalPlayer(crate::local_player::LocalCmd::Stop {
+                    ack: None,
+                }));
+        }
+    }
+
+    fn hybrid_build_order(len: usize, start: usize, shuffle: bool) -> (Vec<usize>, usize) {
+        if len == 0 {
+            return (Vec::new(), 0);
+        }
+        let start = start.min(len - 1);
+        if !shuffle {
+            return ((0..len).collect(), start);
+        }
+        let mut order: Vec<usize> = (0..len).filter(|&i| i != start).collect();
+        for i in (1..order.len()).rev() {
+            let j = rand::random_range(0..=i);
+            order.swap(i, j);
+        }
+        order.insert(0, start);
+        (order, 0)
+    }
+
+    fn track_from_uri(&self, uri: &str) -> Track {
+        if let Some(id) = util::uri_id(uri)
+            && let Some(track) = self.track_cache.get(id)
+        {
+            return track.clone();
+        }
+        if uri.starts_with(LOCAL_URI_PREFIX) {
+            for page in self.playlist_pages.values() {
+                for row in &page.items.items {
+                    if let Some(PlayableItem::Track(track)) = row.playable()
+                        && track.uri == uri
+                    {
+                        return track.clone();
+                    }
+                }
+            }
+        }
+        Track {
+            uri: uri.to_string(),
+            name: uri.to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn try_start_hybrid_uris(
+        &mut self,
+        context_uri: String,
+        uris: &[String],
+        start_index: usize,
+        shuffle: bool,
+    ) -> bool {
+        if !self.hybrid_target_soloist() || uris.is_empty() {
+            return false;
+        }
+        let has_local = uris.iter().any(|u| u.starts_with(LOCAL_URI_PREFIX));
+        if !has_local {
+            return false;
+        }
+        let mut entries = Vec::new();
+        let mut chosen_entry = None;
+        for (idx, uri) in uris.iter().enumerate() {
+            let is_local = uri.starts_with(LOCAL_URI_PREFIX);
+            if is_local && self.local_file(uri).is_none() {
+                continue;
+            }
+            if idx == start_index {
+                chosen_entry = Some(entries.len());
+            }
+            let track = is_local.then(|| self.track_from_uri(uri));
+            entries.push(HybridEntry {
+                uri: uri.clone(),
+                is_local,
+                track,
+            });
+        }
+        if entries.is_empty() {
+            return false;
+        }
+        let start = if let Some(pos) = chosen_entry {
+            pos
+        } else if shuffle {
+            rand::random_range(0..entries.len())
+        } else {
+            0
+        };
+        let (order, cursor) = Self::hybrid_build_order(entries.len(), start, shuffle);
+        self.hybrid_playlist = Some(HybridPlaylist {
+            context_uri,
+            entries,
+            order,
+            cursor,
+            shuffled: shuffle,
+            soloist_run: None,
+            soloist_seen_playing: false,
+            soloist_started_at: Instant::now(),
+            output: HybridOutput::None,
+            requested_more: false,
+        });
+        self.start_hybrid_cursor(cursor);
+        true
+    }
+
+    fn try_start_hybrid_play(&mut self, request: &PlayRequest, shuffle: bool) -> bool {
+        if !self.hybrid_target_soloist() {
+            return false;
+        }
+        // Direct URI list (e.g. clicking a single local row or a view list).
+        if !request.uris.is_empty() {
+            let start = request.offset_position.unwrap_or(0) as usize;
+            let ctx = request.context_uri.clone().unwrap_or_default();
+            return self.try_start_hybrid_uris(ctx, &request.uris, start, shuffle);
+        }
+        let Some(context_uri) = request.context_uri.as_deref() else {
+            return false;
+        };
+        let Some(playlist_id) = context_uri.strip_prefix("spotify:playlist:") else {
+            return false;
+        };
+        let Some(page) = self.playlist_pages.get(playlist_id) else {
+            return false;
+        };
+        let has_local = page.items.items.iter().any(|row| {
+            row.is_local
+                || row
+                    .playable()
+                    .is_some_and(|item| item.uri().starts_with(LOCAL_URI_PREFIX))
+        });
+        if !has_local {
+            return false;
+        }
+
+        let mut entries = Vec::new();
+        let mut start_by_pos: Option<usize> = None;
+        let mut start_by_uri: Option<usize> = None;
+        let base_offset = page.items.base_offset as usize;
+        for (idx, row) in page.items.items.iter().enumerate() {
+            let Some(item) = row.playable() else {
+                continue;
+            };
+            if !self.row_playable(item) {
+                continue;
+            }
+            let uri = item.uri().to_string();
+            let is_local = uri.starts_with(LOCAL_URI_PREFIX);
+            let abs_pos = base_offset + idx;
+            if request.offset_position == Some(abs_pos as u32) {
+                start_by_pos = Some(entries.len());
+            }
+            if start_by_uri.is_none() && request.offset_uri.as_deref() == Some(uri.as_str()) {
+                start_by_uri = Some(entries.len());
+            }
+            let track = match item {
+                PlayableItem::Track(track) if is_local => Some(track.clone()),
+                _ => None,
+            };
+            entries.push(HybridEntry {
+                uri,
+                is_local,
+                track,
+            });
+        }
+        if entries.is_empty() {
+            return false;
+        }
+        let explicit_start = start_by_pos.or(start_by_uri);
+        let start = if let Some(pos) = explicit_start {
+            pos
+        } else if shuffle {
+            rand::random_range(0..entries.len())
+        } else {
+            0
+        };
+        let needs_more = page.items.next_offset.is_some();
+        let (order, cursor) = Self::hybrid_build_order(entries.len(), start, shuffle);
+        self.hybrid_playlist = Some(HybridPlaylist {
+            context_uri: context_uri.to_string(),
+            entries,
+            order,
+            cursor,
+            shuffled: shuffle,
+            soloist_run: None,
+            soloist_seen_playing: false,
+            soloist_started_at: Instant::now(),
+            output: HybridOutput::None,
+            requested_more: false,
+        });
+        if needs_more {
+            if let Some(hybrid) = &mut self.hybrid_playlist {
+                hybrid.requested_more = true;
+            }
+            self.load_more(Page::Playlist(playlist_id.to_string()));
+        }
+        self.start_hybrid_cursor(cursor);
+        true
+    }
+
+    fn sync_hybrid_playlist_pages(&mut self) {
+        let Some(hybrid) = &mut self.hybrid_playlist else {
+            return;
+        };
+        let Some(playlist_id) = hybrid.context_uri.strip_prefix("spotify:playlist:") else {
+            return;
+        };
+        let Some(page) = self.playlist_pages.get(playlist_id) else {
+            return;
+        };
+        if page.items.base_offset != 0 {
+            return;
+        }
+        let existing_count = hybrid.entries.len();
+        let mut playable = Vec::new();
+        for row in &page.items.items {
+            let Some(item) = row.playable() else {
+                continue;
+            };
+            let uri = item.uri();
+            let is_local = uri.starts_with(LOCAL_URI_PREFIX);
+            let ok = if is_local {
+                self.local_files
+                    .as_ref()
+                    .is_some_and(|(_, uris)| uris.contains_key(&local_file_key(uri)))
+            } else {
+                crate::ui::widgets::row_playable(item)
+            };
+            if !ok {
+                continue;
+            }
+            playable.push((
+                uri.to_string(),
+                is_local,
+                match item {
+                    PlayableItem::Track(t) if is_local => Some(t.clone()),
+                    _ => None,
+                },
+            ));
+        }
+        if playable.len() > existing_count {
+            let new_start = existing_count;
+            for (uri, is_local, track) in playable.into_iter().skip(existing_count) {
+                hybrid.entries.push(HybridEntry {
+                    uri,
+                    is_local,
+                    track,
+                });
+            }
+            let new_end = hybrid.entries.len();
+            let mut tail: Vec<usize> = (new_start..new_end).collect();
+            if hybrid.shuffled && tail.len() > 1 {
+                for i in (1..tail.len()).rev() {
+                    let j = rand::random_range(0..=i);
+                    tail.swap(i, j);
+                }
+            }
+            hybrid.order.extend(tail);
+        }
+        if page.items.next_offset.is_some() && !hybrid.requested_more {
+            hybrid.requested_more = true;
+            let id = playlist_id.to_string();
+            self.load_more(Page::Playlist(id));
+        }
+    }
+
+    fn start_hybrid_cursor(&mut self, cursor: usize) { let remote_playing = self.remote_fresh().is_some_and(|r| r.state.is_playing);
+        let Some((entry, context_uri, was_soloist, run_uris, run_end, shuffle)) =
+            self.hybrid_playlist.as_mut().and_then(|hybrid| {
+                if cursor >= hybrid.order.len() {
+                    return None;
+                }
+                hybrid.cursor = cursor;
+                let entry_idx = hybrid.order[cursor];
+                let entry = hybrid.entries.get(entry_idx)?.clone();
+                let was_soloist = hybrid.output == HybridOutput::Soloist
+                    || remote_playing;
+                let mut run_uris = Vec::new();
+                let mut run_end = cursor;
+                if !entry.is_local {
+                    while run_end < hybrid.order.len() && run_uris.len() < 100 {
+                        let next = &hybrid.entries[hybrid.order[run_end]];
+                        if next.is_local {
+                            break;
+                        }
+                        run_uris.push(next.uri.clone());
+                        run_end += 1;
+                    }
+                }
+                Some((
+                    entry,
+                    hybrid.context_uri.clone(),
+                    was_soloist,
+                    run_uris,
+                    run_end,
+                    hybrid.shuffled,
+                ))
+            })
+        else {
+            return;
+        };
+
+        self.hybrid_gen = self.hybrid_gen.wrapping_add(1);
+        let generation = self.hybrid_gen;
+
+        if entry.is_local {
+            let Some(path) = self.local_file(&entry.uri).map(std::path::Path::to_path_buf) else {
+                // Skip vanished local files gracefully.
+                self.hybrid_step(true);
+                return;
+            };
+            let track = entry
+                .track
+                .clone()
+                .unwrap_or_else(|| self.track_from_uri(&entry.uri));
+            let volume = self.current_hybrid_volume();
+            self.hybrid_local.active = true;
+            self.hybrid_local.generation = generation;
+            self.hybrid_local.uri = entry.uri.clone();
+            self.hybrid_local.path = path.clone();
+            self.hybrid_local.duration_ms = track.duration_ms;
+            self.hybrid_local.track = track;
+            self.hybrid_local.playing = true;
+            self.hybrid_local.loading = true;
+            self.hybrid_local.position_ms = 0;
+            self.hybrid_local.position_at = Instant::now();
+            self.hybrid_local.volume_percent = volume;
+            self.hybrid_local.repeat = self.repeat_wanted;
+            self.optimistic_playing = Some((true, Instant::now()));
+            self.intent_track = None;
+            self.assumed_context = (!context_uri.is_empty()).then(|| AssumedContext {
+                uri: context_uri,
+                shuffle: shuffle.then_some(true),
+                at: Instant::now(),
+            });
+            if let Some(hybrid) = &mut self.hybrid_playlist {
+                hybrid.output = HybridOutput::Local;
+                hybrid.soloist_run = None;
+                hybrid.soloist_seen_playing = false;
+            }
+            if let Some(remote) = &mut self.remote {
+                remote.state.is_playing = false;
+            }
+            self.backend.send(Command::PlayLocalAfterPauseSoloist {
+                generation,
+                path,
+                start_ms: 0,
+                playing: true,
+                volume,
+                pause_soloist: was_soloist,
+            });
+        } else {
+            let device_id = self.soloist_device_id.clone();
+            let repeat_track = self.hybrid_local.repeat == RepeatMode::Track;
+            self.hybrid_local.active = false;
+            self.hybrid_local.playing = false;
+            self.hybrid_local.loading = false;
+            self.optimistic_playing = Some((true, Instant::now()));
+            self.expect_track(entry.uri.clone(), 0);
+            self.assumed_context = (!context_uri.is_empty()).then(|| AssumedContext {
+                uri: context_uri,
+                shuffle: shuffle.then_some(true),
+                at: Instant::now(),
+            });
+            if let Some(hybrid) = &mut self.hybrid_playlist {
+                hybrid.output = HybridOutput::Soloist;
+                hybrid.soloist_run = Some((cursor, run_end));
+                hybrid.soloist_seen_playing = false;
+                hybrid.soloist_started_at = Instant::now();
+            }
+            let request = ApiRequest::Remote {
+                action: RemoteAction::Play,
+                device_id,
+                play: Some(PlayRequest::tracks(run_uris).starting_at_index(0)),
+                position_ms: 0,
+                percent: 0,
+                flag: false,
+                repeat: String::new(),
+            };
+            self.backend.send(Command::PlaySoloistAfterStopLocal {
+                generation,
+                request,
+                shuffle_off: true,
+                repeat_track,
+            });
+        }
+    }
+
+    fn current_hybrid_volume(&self) -> u8 {
+        if let Some(percent) = self.backend.soloist_output_volume.remembered() {
+            return percent;
+        }
+        self.remote_fresh()
+            .and_then(|r| r.state.device.as_ref())
+            .and_then(|d| d.volume_percent)
+            .unwrap_or(self.hybrid_local.volume_percent)
+    }
+
+    fn hybrid_step(&mut self, forward: bool) {
+        self.sync_hybrid_playlist_pages();
+        let repeat = self.hybrid_local.repeat;
+        let next_cursor = {
+            let Some(hybrid) = &self.hybrid_playlist else {
+                return;
+            };
+            let len = hybrid.order.len();
+            if len == 0 {
+                return;
+            }
+            if repeat == RepeatMode::Track && !forward {
+                Some(hybrid.cursor)
+            } else if forward {
+                if hybrid.cursor + 1 < len {
+                    Some(hybrid.cursor + 1)
+                } else if repeat == RepeatMode::Context {
+                    Some(0)
+                } else {
+                    None
+                }
+            } else if hybrid.cursor > 0 {
+                Some(hybrid.cursor - 1)
+            } else if repeat == RepeatMode::Context {
+                Some(len - 1)
+            } else {
+                Some(0)
+            }
+        };
+        if let Some(cursor) = next_cursor {
+            self.start_hybrid_cursor(cursor);
+        } else {
+            // Reached the end of the hybrid playlist with Repeat off.
+            if self.hybrid_local.active {
+                self.hybrid_local.playing = false;
+                self.hybrid_local.loading = false;
+                self.hybrid_local.position_ms = 0;
+            }
+            self.optimistic_playing = Some((false, Instant::now()));
+        }
+    }
+
+    fn hybrid_shuffle_changed(&mut self, shuffle: bool) {
+        self.sync_hybrid_playlist_pages();
+        let Some(hybrid) = &mut self.hybrid_playlist else {
+            return;
+        };
+        if hybrid.order.is_empty() {
+            return;
+        }
+        let current_entry = hybrid.order[hybrid.cursor];
+        let (order, cursor) =
+            Self::hybrid_build_order(hybrid.entries.len(), current_entry, shuffle);
+        hybrid.order = order;
+        hybrid.cursor = cursor;
+        hybrid.shuffled = shuffle;
+        // Truncate any multi-track Soloist run so the next song follows the new order.
+        if hybrid.output == HybridOutput::Soloist {
+            hybrid.soloist_run = Some((cursor, cursor + 1));
+        }
+    }
+
+    fn hybrid_repeat_changed(&mut self, mode: RepeatMode) {
+        self.repeat_wanted = mode;
+        self.hybrid_local.repeat = mode;
+        self.session_dirty = true;
+        if let Some(hybrid) = &self.hybrid_playlist
+            && hybrid.output == HybridOutput::Soloist
+        {
+            self.backend.api(ApiRequest::Remote {
+                action: RemoteAction::Repeat,
+                device_id: self.soloist_device_id.clone(),
+                play: None,
+                position_ms: 0,
+                percent: 0,
+                flag: false,
+                repeat: if mode == RepeatMode::Track {
+                    "track".into()
+                } else {
+                    "off".into()
+                },
+            });
+        }
+    }
+
+    fn on_local_file_event(&mut self, event: crate::local_player::LocalEvent) {
+        use crate::local_player::LocalEvent;
+        match event {
+            LocalEvent::Loaded {
+                generation,
+                duration_ms,
+                position_ms,
+                playing,
+            } => {
+                if generation != self.hybrid_local.generation {
+                    return;
+                }
+                self.hybrid_local.active = true;
+                self.hybrid_local.loading = false;
+                self.hybrid_local.playing = playing;
+                self.hybrid_local.position_ms = position_ms;
+                self.hybrid_local.position_at = Instant::now();
+                if duration_ms > 0 {
+                    self.hybrid_local.duration_ms = duration_ms;
+                }
+            }
+            LocalEvent::State {
+                generation,
+                playing,
+                position_ms,
+            } => {
+                if generation != self.hybrid_local.generation {
+                    return;
+                }
+                self.hybrid_local.playing = playing;
+                self.hybrid_local.position_ms = position_ms;
+                self.hybrid_local.position_at = Instant::now();
+            }
+            LocalEvent::Finished { generation } => {
+                if generation != self.hybrid_local.generation {
+                    return;
+                }
+                if self.hybrid_local.repeat == RepeatMode::Track {
+                    let cursor = self.hybrid_playlist.as_ref().map_or(0, |h| h.cursor);
+                    self.start_hybrid_cursor(cursor);
+                } else {
+                    self.hybrid_step(true);
+                }
+            }
+            LocalEvent::Stopped { .. } => {}
+            LocalEvent::Error {
+                generation,
+                message,
+            } => {
+                if generation != self.hybrid_local.generation {
+                    return;
+                }
+                self.toast_error(
+                    gettext(self.locale, "Couldn't play local file: {error}")
+                        .replace("{error}", &message),
+                );
+                self.hybrid_step(true);
+            }
+        }
+    }
+
+    fn observe_hybrid_soloist_state(&mut self) {
+        let action = {
+            let Some(hybrid) = &mut self.hybrid_playlist else {
+                return;
+            };
+            if hybrid.output != HybridOutput::Soloist {
+                return;
+            }
+            let Some((start, end)) = hybrid.soloist_run else {
+                return;
+            };
+            let Some(remote) = &self.remote else {
+                return;
+            };
+            let item = remote.state.item.as_ref();
+            let uri = item.map(|i| i.uri());
+            let in_run = uri.and_then(|u| {
+                (start..end.min(hybrid.order.len())).find(|&pos| {
+                    hybrid
+                        .entries
+                        .get(hybrid.order[pos])
+                        .is_some_and(|e| e.uri == u)
+                })
+            });
+            if let Some(pos) = in_run {
+                hybrid.cursor = pos;
+                if remote.state.is_playing {
+                    hybrid.soloist_seen_playing = true;
+                }
+                // Check if Soloist stopped right at the end of the last song in the run.
+                let at_last = pos + 1 == end;
+                let duration = item.map_or(0, |i| i.duration_ms());
+                let progress = remote.state.progress_ms.unwrap_or(0);
+                let finished = hybrid.soloist_seen_playing
+                    && !remote.state.is_playing
+                    && at_last
+                    && (progress == 0 || (duration > 0 && progress.saturating_add(1500) >= duration));
+                if finished {
+                    Some(end)
+                } else {
+                    None
+                }
+            } else if hybrid.soloist_seen_playing
+                && hybrid.soloist_started_at.elapsed() >= Duration::from_millis(1200)
+            {
+                // Soloist became idle or jumped to an Autoplay track outside the run.
+                Some(end)
+            } else {
+                None
+            }
+        };
+        if let Some(next_cursor) = action {
+            if self.hybrid_local.repeat == RepeatMode::Track {
+                let cursor = self.hybrid_playlist.as_ref().map_or(0, |h| h.cursor);
+                self.start_hybrid_cursor(cursor);
+            } else if self
+                .hybrid_playlist
+                .as_ref()
+                .is_some_and(|h| next_cursor < h.order.len())
+            {
+                self.start_hybrid_cursor(next_cursor);
+            } else if self.hybrid_local.repeat == RepeatMode::Context {
+                self.start_hybrid_cursor(0);
+            } else {
+                // Pause Soloist in case Autoplay jumped ahead.
+                self.backend.send(Command::PlayLocalAfterPauseSoloist {
+                    generation: self.hybrid_gen.wrapping_add(1),
+                    path: PathBuf::new(),
+                    start_ms: 0,
+                    playing: false,
+                    volume: 0,
+                    pause_soloist: true,
+                });
+                self.optimistic_playing = Some((false, Instant::now()));
+            }
+        }
+    }
+
+    /// How many playlists currently have loaded rows in memory vs total in library.
+    pub fn loaded_playlists_checked(&self) -> (usize, usize) {
+        let checked = self
+            .playlist_pages
+            .values()
+            .filter(|page| page.items.loaded_once)
+            .count();
+        let total = self.library.playlists.get().map_or(0, Vec::len);
+        (checked, total)
+    }
+
+    /// Local files referenced by loaded playlists that were not found in the
+    /// chosen local files folder.
+    pub fn missing_local_tracks(&self) -> Vec<crate::local_player::MissingLocalTrack> {
+        let Some((_, found)) = &self.local_files else {
+            return Vec::new();
+        };
+        let mut by_key: std::collections::BTreeMap<String, crate::local_player::MissingLocalTrack> =
+            std::collections::BTreeMap::new();
+        for (id, page) in &self.playlist_pages {
+            let playlist_name = page
+                .playlist
+                .get()
+                .map(|p| p.name.clone())
+                .or_else(|| {
+                    self.library
+                        .playlists
+                        .get()
+                        .and_then(|list| list.iter().find(|p| p.id == *id))
+                        .map(|p| p.name.clone())
+                })
+                .unwrap_or_else(|| id.clone());
+            for row in &page.items.items {
+                let Some(PlayableItem::Track(track)) = row.playable() else {
+                    continue;
+                };
+                if !(row.is_local || track.is_local || track.uri.starts_with(LOCAL_URI_PREFIX)) {
+                    continue;
+                }
+                let key = local_file_key(&track.uri);
+                if key.is_empty() || found.contains_key(&key) {
+                    continue;
+                }
+                let entry = by_key.entry(key).or_insert_with(|| {
+                    crate::local_player::MissingLocalTrack {
+                        uri: track.uri.clone(),
+                        title: track.name.clone(),
+                        artist: track.artist_names(),
+                        album: track
+                            .album
+                            .as_ref()
+                            .map(|a| a.name.clone())
+                            .unwrap_or_default(),
+                        duration_ms: track.duration_ms,
+                        playlists: Vec::new(),
+                    }
+                });
+                if !entry.playlists.contains(&playlist_name) {
+                    entry.playlists.push(playlist_name.clone());
+                }
+            }
+        }
+        by_key.into_values().collect()
     }
 
     /// Whether the song at `uri` can be queued. Spotify's queue refuses a
@@ -13462,6 +14398,21 @@ impl App {
                     } else {
                         index
                     };
+                    if self.try_start_hybrid_uris(
+                        context_uri.clone(),
+                        uris.as_ref(),
+                        index as usize,
+                        self.shuffle_wanted,
+                    ) {
+                        self.played_row = uris.get(index as usize).cloned().map(|uri| PlayedRow {
+                            context: context_uri.clone(),
+                            view: true,
+                            index,
+                            uri,
+                        });
+                        self.note_recent_context(&context_uri);
+                        return;
+                    }
                     let played = uris.get(index as usize).cloned().map(|uri| PlayedRow {
                         context: context_uri.clone(),
                         view: true,
@@ -13499,6 +14450,10 @@ impl App {
             }
             Action::Next => {
                 self.resume_load = None;
+                if self.hybrid_playlist.is_some() {
+                    self.hybrid_step(true);
+                    return;
+                }
                 // Move the queue head to the playing row immediately. Do not
                 // pop when there is no active playback target.
                 let target = self.target();
@@ -13522,6 +14477,15 @@ impl App {
             }
             Action::Previous => {
                 self.resume_load = None;
+                if self.hybrid_playlist.is_some() {
+                    let pos = self.now_playing().map_or(0, |now| now.position_ms);
+                    if pos > RESTART_BEFORE_PREVIOUS {
+                        self.seek(0);
+                    } else {
+                        self.hybrid_step(false);
+                    }
+                    return;
+                }
                 // Next names its expected destination so the row moves before
                 // the engine does. Previous has no forward queue row to name;
                 // discard that expectation or a quick Next, Previous leaves
@@ -14150,6 +15114,7 @@ impl App {
                 });
             }
             Action::SignOut => {
+                self.stop_hybrid();
                 self.backend.send(Command::SignOut);
                 self.show_friends_panel = false;
                 self.history = vec![Page::Home];
@@ -33999,9 +34964,14 @@ mod tests {
         app.handle_backend_events(vec![Event::LocalFiles {
             folder: "/elsewhere".into(),
             uris: Arc::clone(&uris),
+            unreadable: Arc::default(),
         }]);
         assert!(app.local_files.is_none());
-        app.handle_backend_events(vec![Event::LocalFiles { folder, uris }]);
+        app.handle_backend_events(vec![Event::LocalFiles {
+            folder,
+            uris,
+            unreadable: Arc::default(),
+        }]);
         assert!(app.row_playable(&held));
         // The player matches the parts as the file's tags spell them.
         assert!(!app.row_playable(&spelled));

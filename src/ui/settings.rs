@@ -390,31 +390,153 @@ fn section(
     ui.add_space(8.0);
 }
 
-/// What the local files row says: the folder and how many songs it holds,
-/// or what a folder is for.
+/// What the local files row says: the folder, how many playable MP3/FLAC/M4A
+/// songs it holds, and how many playlist entries are still missing.
 fn local_files_detail(app: &App) -> String {
     let locale = app.locale;
     let Some(folder) = app.settings.local_files_folder() else {
         return gettext(
             locale,
-            "Play the local files your playlists list from a folder on this computer.",
+            "Play the local files (MP3, FLAC, M4A) your playlists list from a folder on this computer.",
         )
         .into_owned();
     };
     let folder = folder.display().to_string();
     match &app.local_files {
-        Some((_, uris)) => ngettext(
-            locale,
-            // Translators: {count} is a number of songs, {folder} a folder on this computer.
-            "{count} song in {folder}",
-            "{count} songs in {folder}",
-            uris.len() as u32,
-        )
-        .replace("{count}", &uris.len().to_string())
-        .replace("{folder}", &folder),
+        Some((_, uris)) => {
+            let mut text = ngettext(
+                locale,
+                // Translators: {count} is a number of songs, {folder} a folder on this computer.
+                "{count} song in {folder}",
+                "{count} songs in {folder}",
+                uris.len() as u32,
+            )
+            .replace("{count}", &uris.len().to_string())
+            .replace("{folder}", &folder);
+            let missing = app.missing_local_tracks().len();
+            if missing > 0 {
+                text.push_str(&format!(" · {missing} not found"));
+            }
+            text
+        }
         // Translators: {folder} is a folder on this computer.
         None => gettext(locale, "Looking for songs in {folder}…").replace("{folder}", &folder),
     }
+}
+
+/// Compact collapsible list of local songs from loaded playlists that were not
+/// found in the chosen folder, plus unreadable audio files inside the folder.
+fn local_files_report(app: &App, ui: &mut egui::Ui, palette: &Palette) {
+    let Some(_) = &app.local_files else {
+        return;
+    };
+    let missing = app.missing_local_tracks();
+    let unreadable = app.local_files_unreadable.as_ref();
+    let (checked, total) = app.loaded_playlists_checked();
+
+    if missing.is_empty() && unreadable.is_empty() {
+        let note = if total > 0 && checked < total {
+            format!("All local songs found in {checked} of {total} loaded playlists. Open more playlists to check them too.")
+        } else if checked > 0 {
+            format!("All local songs found ({checked} playlists checked).")
+        } else {
+            "Open a playlist containing local files to check which songs are missing.".to_string()
+        };
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(note)
+                .font(theme::regular(12.5))
+                .color(palette.secondary),
+        );
+        ui.add_space(6.0);
+        return;
+    }
+
+    if !missing.is_empty() {
+        ui.add_space(4.0);
+        let header = format!(
+            "Not found in folder ({})",
+            missing.len()
+        );
+        egui::CollapsingHeader::new(
+            egui::RichText::new(header)
+                .font(theme::medium(13.0))
+                .color(palette.warning),
+        )
+        .id_salt("local-files-missing")
+        .default_open(true)
+        .show(ui, |ui| {
+            if total > 0 && checked < total {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Checked {checked} of {total} playlists (open a playlist to include it)."
+                    ))
+                    .font(theme::regular(12.0))
+                    .color(palette.secondary),
+                );
+                ui.add_space(4.0);
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("local-files-missing-scroll")
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for track in &missing {
+                        let dur = crate::util::format_duration_ms(track.duration_ms);
+                        let who = if track.artist.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" — {}", track.artist)
+                        };
+                        let lists = track.playlists.join(", ");
+                        ui.label(
+                            egui::RichText::new(format!("{}{who} ({dur})", track.title))
+                                .font(theme::medium(12.5))
+                                .color(palette.text),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("Playlist: {lists}"))
+                                .font(theme::regular(11.5))
+                                .color(palette.dim),
+                        );
+                        ui.add_space(4.0);
+                    }
+                });
+        });
+    }
+
+    if !unreadable.is_empty() {
+        ui.add_space(4.0);
+        let header = format!(
+            "Skipped files in folder ({})",
+            unreadable.len()
+        );
+        egui::CollapsingHeader::new(
+            egui::RichText::new(header)
+                .font(theme::medium(13.0))
+                .color(palette.secondary),
+        )
+        .id_salt("local-files-unreadable")
+        .default_open(false)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("local-files-unreadable-scroll")
+                .max_height(140.0)
+                .show(ui, |ui| {
+                    for (path, reason) in unreadable {
+                        let name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.display().to_string());
+                        ui.label(
+                            egui::RichText::new(format!("{name} — {reason}"))
+                                .font(theme::regular(12.0))
+                                .color(palette.secondary),
+                        );
+                    }
+                });
+        });
+    }
+    ui.add_space(6.0);
 }
 
 /// Soloist supplies audio, while this separate Spotify approval supplies
@@ -852,7 +974,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .when(!cfg!(target_os = "macos")),
         RowText::new(start_with_computer.clone(), start_detail).when(start_available),
     ];
-    for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
+    for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10] {
         playback_rows[index].available &= built_in;
     }
     if section_matches(&needle, &playback, &playback_rows) {
@@ -1146,6 +1268,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 },
             );
+            if has_folder && playback_rows[12].matches(&needle, &playback) {
+                local_files_report(app, ui, &palette);
+            }
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[8], |ui| {
                 // The control area lays out right-to-left: add the rightmost item first.
                 ui.horizontal(|ui| {
