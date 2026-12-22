@@ -12041,12 +12041,11 @@ impl App {
             self.hybrid_local.position_ms = clamped;
             self.hybrid_local.position_at = Instant::now();
             let generation = self.hybrid_local.generation;
-            self.backend.send(Command::LocalPlayer(
-                crate::local_player::LocalCmd::Seek {
+            self.backend
+                .send(Command::LocalPlayer(crate::local_player::LocalCmd::Seek {
                     generation,
                     position_ms: clamped,
-                },
-            ));
+                }));
             return;
         }
         // Dragging the bar under the remembered song moves the point a press
@@ -13007,9 +13006,7 @@ impl App {
     // ---- hybrid Soloist + local file playback ------------------------------
 
     fn hybrid_target_soloist(&self) -> bool {
-        self.settings.soloist_enabled
-            && !self.local.is_active()
-            && self.targets_own_soloist()
+        self.settings.soloist_enabled && !self.local.is_active() && self.targets_own_soloist()
     }
 
     fn stop_hybrid(&mut self) {
@@ -13286,7 +13283,8 @@ impl App {
         }
     }
 
-    fn start_hybrid_cursor(&mut self, cursor: usize) { let remote_playing = self.remote_fresh().is_some_and(|r| r.state.is_playing);
+    fn start_hybrid_cursor(&mut self, cursor: usize) {
+        let remote_playing = self.remote_fresh().is_some_and(|r| r.state.is_playing);
         let Some((entry, context_uri, was_soloist, run_uris, run_end, shuffle)) =
             self.hybrid_playlist.as_mut().and_then(|hybrid| {
                 if cursor >= hybrid.order.len() {
@@ -13295,8 +13293,7 @@ impl App {
                 hybrid.cursor = cursor;
                 let entry_idx = hybrid.order[cursor];
                 let entry = hybrid.entries.get(entry_idx)?.clone();
-                let was_soloist = hybrid.output == HybridOutput::Soloist
-                    || remote_playing;
+                let was_soloist = hybrid.output == HybridOutput::Soloist || remote_playing;
                 let mut run_uris = Vec::new();
                 let mut run_end = cursor;
                 if !entry.is_local {
@@ -13326,7 +13323,10 @@ impl App {
         let generation = self.hybrid_gen;
 
         if entry.is_local {
-            let Some(path) = self.local_file(&entry.uri).map(std::path::Path::to_path_buf) else {
+            let Some(path) = self
+                .local_file(&entry.uri)
+                .map(std::path::Path::to_path_buf)
+            else {
                 // Skip vanished local files gracefully.
                 self.hybrid_step(true);
                 return;
@@ -13600,12 +13600,9 @@ impl App {
                 let finished = hybrid.soloist_seen_playing
                     && !remote.state.is_playing
                     && at_last
-                    && (progress == 0 || (duration > 0 && progress.saturating_add(1500) >= duration));
-                if finished {
-                    Some(end)
-                } else {
-                    None
-                }
+                    && (progress == 0
+                        || (duration > 0 && progress.saturating_add(1500) >= duration));
+                if finished { Some(end) } else { None }
             } else if hybrid.soloist_seen_playing
                 && hybrid.soloist_started_at.elapsed() >= Duration::from_millis(1200)
             {
@@ -13685,20 +13682,21 @@ impl App {
                 if key.is_empty() || found.contains_key(&key) {
                     continue;
                 }
-                let entry = by_key.entry(key).or_insert_with(|| {
-                    crate::local_player::MissingLocalTrack {
-                        uri: track.uri.clone(),
-                        title: track.name.clone(),
-                        artist: track.artist_names(),
-                        album: track
-                            .album
-                            .as_ref()
-                            .map(|a| a.name.clone())
-                            .unwrap_or_default(),
-                        duration_ms: track.duration_ms,
-                        playlists: Vec::new(),
-                    }
-                });
+                let entry =
+                    by_key
+                        .entry(key)
+                        .or_insert_with(|| crate::local_player::MissingLocalTrack {
+                            uri: track.uri.clone(),
+                            title: track.name.clone(),
+                            artist: track.artist_names(),
+                            album: track
+                                .album
+                                .as_ref()
+                                .map(|a| a.name.clone())
+                                .unwrap_or_default(),
+                            duration_ms: track.duration_ms,
+                            playlists: Vec::new(),
+                        });
                 if !entry.playlists.contains(&playlist_name) {
                     entry.playlists.push(playlist_name.clone());
                 }

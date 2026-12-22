@@ -2526,11 +2526,9 @@ impl Worker {
                         .map(|handle| handle.client.clone());
                     tokio::spawn(async move {
                         if let Some(soloist) = soloist {
-                            let _ = tokio::time::timeout(
-                                Duration::from_secs(2),
-                                soloist.pause_sync(),
-                            )
-                            .await;
+                            let _ =
+                                tokio::time::timeout(Duration::from_secs(2), soloist.pause_sync())
+                                    .await;
                         }
                         if local_player
                             .latest_generation()
@@ -5299,7 +5297,11 @@ impl Worker {
         self.dispatch_inner(request, false)
     }
 
-    fn dispatch_inner(&self, request: ApiRequest, bypass_soloist: bool) -> tokio::task::AbortHandle {
+    fn dispatch_inner(
+        &self,
+        request: ApiRequest,
+        bypass_soloist: bool,
+    ) -> tokio::task::AbortHandle {
         let soloist = (!bypass_soloist)
             .then_some(self.soloist.as_ref())
             .flatten()

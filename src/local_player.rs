@@ -342,17 +342,14 @@ pub struct LocalPlayer {
 }
 
 impl LocalPlayer {
-    pub fn new(
-        tap: Arc<AudioTap>,
-        eq: SharedEq,
-        buffer_ms: u32,
-        on_event: LocalEventSink,
-    ) -> Self {
+    pub fn new(tap: Arc<AudioTap>, eq: SharedEq, buffer_ms: u32, on_event: LocalEventSink) -> Self {
         Self {
             tx: Mutex::new(None),
             stop_flag: Arc::new(AtomicBool::new(false)),
             latest_generation: Arc::new(AtomicU64::new(0)),
-            volume_bits: Arc::new(AtomicU64::new(f64::from(soloist_matched_gain(100)).to_bits())),
+            volume_bits: Arc::new(AtomicU64::new(
+                f64::from(soloist_matched_gain(100)).to_bits(),
+            )),
             tap,
             eq,
             on_event,
@@ -398,7 +395,10 @@ impl LocalPlayer {
 
         let mut slot = self.tx.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(tx) = slot.as_ref() {
-            match tx.send(cmd) { Ok(()) => return, Err(e) => cmd = e.0 }
+            match tx.send(cmd) {
+                Ok(()) => return,
+                Err(e) => cmd = e.0,
+            }
             *slot = None;
         }
         // Do not spawn a worker thread just to handle Stop/Shutdown/Pause.
@@ -441,7 +441,11 @@ impl LocalPlayer {
 impl Drop for LocalPlayer {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
-        let tx = self.tx.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let tx = self
+            .tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some(tx) = tx {
             let _ = tx.send(LocalCmd::Shutdown);
         }
@@ -549,7 +553,11 @@ impl AudioOut {
             }
             _ => {}
         }
-        let made = self.made.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let made = self
+            .made
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some((mixer, rate)) = made {
             self.mixer = mixer;
             self.sample_rate = rate;
@@ -622,8 +630,8 @@ impl OpenedTrack {
         let duration_ms = match (time_base, track.codec_params.n_frames) {
             (Some(tb), Some(frames)) => {
                 let t = tb.calc_time(frames);
-                (t.seconds.saturating_mul(1000) as f64 + t.frac * 1000.0)
-                    .min(u32::MAX as f64) as u32
+                (t.seconds.saturating_mul(1000) as f64 + t.frac * 1000.0).min(u32::MAX as f64)
+                    as u32
             }
             _ => 0,
         };
@@ -660,7 +668,15 @@ impl OpenedTrack {
         let seeked = self
             .format
             .seek(SeekMode::Accurate, seek_to)
-            .or_else(|_| self.format.seek(SeekMode::Coarse, SeekTo::Time { time, track_id: Some(self.track_id) }))
+            .or_else(|_| {
+                self.format.seek(
+                    SeekMode::Coarse,
+                    SeekTo::Time {
+                        time,
+                        track_id: Some(self.track_id),
+                    },
+                )
+            })
             .map_err(|err| format!("Seek failed: {err}"))?;
         self.decoder.reset();
         let actual_ms = if let Some(tb) = self.time_base {
@@ -674,8 +690,8 @@ impl OpenedTrack {
     }
 
     fn position_ms(&self) -> u32 {
-        ((self.frames_decoded * 1000) / u64::from(self.sample_rate.max(1)))
-            .min(u64::from(u32::MAX)) as u32
+        ((self.frames_decoded * 1000) / u64::from(self.sample_rate.max(1))).min(u64::from(u32::MAX))
+            as u32
     }
 }
 
@@ -799,7 +815,9 @@ fn run_worker(
                     resampler = None;
                     tap.clear();
                     if old_gen != 0 {
-                        on_event(LocalEvent::Stopped { generation: old_gen });
+                        on_event(LocalEvent::Stopped {
+                            generation: old_gen,
+                        });
                     }
                     if let Some(ack) = ack {
                         let _ = ack.send(());
@@ -884,7 +902,9 @@ fn run_worker(
                         playing,
                     });
                 }
-                LocalCmd::Play { generation: cmd_gen } if cmd_gen == generation => {
+                LocalCmd::Play {
+                    generation: cmd_gen,
+                } if cmd_gen == generation => {
                     if let (Some(t), Some(audio)) = (&track, &mut out) {
                         playing = true;
                         audio.resume();
@@ -895,7 +915,9 @@ fn run_worker(
                         });
                     }
                 }
-                LocalCmd::Pause { generation: cmd_gen } if cmd_gen == generation => {
+                LocalCmd::Pause {
+                    generation: cmd_gen,
+                } if cmd_gen == generation => {
                     if let (Some(t), Some(audio)) = (&track, &mut out) {
                         playing = false;
                         audio.pause();
@@ -1036,7 +1058,8 @@ fn run_worker(
             continue;
         }
         let spec = *decoded.spec();
-        let buf = sample_buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
+        let buf =
+            sample_buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
         buf.copy_interleaved_ref(decoded);
         opened.frames_decoded += frames as u64;
 
@@ -1086,10 +1109,7 @@ mod tests {
     #[test]
     fn format_local_uri_round_trips_through_librespot() {
         let raw = format_local_uri("Daft Punk", "Discovery", "One More Time", 320);
-        assert_eq!(
-            raw,
-            "spotify:local:Daft+Punk:Discovery:One+More+Time:320"
-        );
+        assert_eq!(raw, "spotify:local:Daft+Punk:Discovery:One+More+Time:320");
         let parsed = librespot_core::SpotifyUri::from_uri(&raw).unwrap();
         assert_eq!(parsed.to_uri(), raw);
     }
@@ -1105,7 +1125,10 @@ mod tests {
     #[test]
     fn to_stereo_duplicates_mono_and_keeps_stereo() {
         assert_eq!(to_stereo(&[0.2, -0.5], 1), vec![0.2, 0.2, -0.5, -0.5]);
-        assert_eq!(to_stereo(&[0.1, 0.2, 0.3, 0.4], 2), vec![0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(
+            to_stereo(&[0.1, 0.2, 0.3, 0.4], 2),
+            vec![0.1, 0.2, 0.3, 0.4]
+        );
         assert_eq!(
             to_stereo(&[0.1, 0.2, 0.9, 0.3, 0.4, 0.8], 3),
             vec![0.1, 0.2, 0.3, 0.4]

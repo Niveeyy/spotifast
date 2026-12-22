@@ -143,14 +143,14 @@ impl Client {
 
     /// Sets Soloist's shuffle state directly and awaits acknowledgement.
     pub async fn set_shuffle_sync(&self, enabled: bool) -> Result<()> {
-        let port = self
-            .endpoint
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .port;
+        let port = self.endpoint.read().unwrap_or_else(|e| e.into_inner()).port;
         if let Some(port) = port {
             let _ = self
-                .rpc(port, json!({"command": "set_shuffle", "enabled": enabled}), None)
+                .rpc(
+                    port,
+                    json!({"command": "set_shuffle", "enabled": enabled}),
+                    None,
+                )
                 .await?;
         }
         Ok(())
@@ -159,11 +159,7 @@ impl Client {
     /// Sets Soloist's repeat mode directly (track repeat vs off) so Spotifast
     /// can manage context repeat across mixed local + Spotify playlists.
     pub async fn set_repeat_sync(&self, track: bool) -> Result<()> {
-        let port = self
-            .endpoint
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .port;
+        let port = self.endpoint.read().unwrap_or_else(|e| e.into_inner()).port;
         if let Some(port) = port {
             let _guard = self.serial.lock().await;
             let _ = self

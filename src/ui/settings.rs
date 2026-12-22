@@ -436,7 +436,9 @@ fn local_files_report(app: &App, ui: &mut egui::Ui, palette: &Palette) {
 
     if missing.is_empty() && unreadable.is_empty() {
         let note = if total > 0 && checked < total {
-            format!("All local songs found in {checked} of {total} loaded playlists. Open more playlists to check them too.")
+            format!(
+                "All local songs found in {checked} of {total} loaded playlists. Open more playlists to check them too."
+            )
         } else if checked > 0 {
             format!("All local songs found ({checked} playlists checked).")
         } else {
@@ -454,10 +456,7 @@ fn local_files_report(app: &App, ui: &mut egui::Ui, palette: &Palette) {
 
     if !missing.is_empty() {
         ui.add_space(4.0);
-        let header = format!(
-            "Not found in folder ({})",
-            missing.len()
-        );
+        let header = format!("Not found in folder ({})", missing.len());
         egui::CollapsingHeader::new(
             egui::RichText::new(header)
                 .font(theme::medium(13.0))
@@ -506,10 +505,7 @@ fn local_files_report(app: &App, ui: &mut egui::Ui, palette: &Palette) {
 
     if !unreadable.is_empty() {
         ui.add_space(4.0);
-        let header = format!(
-            "Skipped files in folder ({})",
-            unreadable.len()
-        );
+        let header = format!("Skipped files in folder ({})", unreadable.len());
         egui::CollapsingHeader::new(
             egui::RichText::new(header)
                 .font(theme::medium(13.0))

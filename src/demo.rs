@@ -9632,7 +9632,6 @@ mod tests {
             for title in [
                 "Autoplay",
                 "Gapless playback",
-                "Local files",
                 "Audio cache",
                 "Equalizer",
                 "MilkDrop",
@@ -9646,6 +9645,7 @@ mod tests {
                 );
             }
             for title in [
+                "Local files",
                 "Keep music playing when the window closes",
                 "Start with your computer",
                 "Automatic update checks",
@@ -9711,7 +9711,7 @@ mod tests {
                 .any(|label| label == "Keep loud and quiet tracks at a similar level."),
             "{text:?}"
         );
-        for title in ["Local files", "Audio cache"] {
+        for title in ["Audio cache"] {
             let text = settings_text(&ctx, &mut app, title);
             assert_eq!(
                 text.iter().filter(|label| *label == title).count(),
