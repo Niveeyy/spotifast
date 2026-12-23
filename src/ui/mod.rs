@@ -92,6 +92,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
+    let gradient_active = app.settings.accent_from_art;
+    if gradient_active {
+        app.ensure_now_playing_accent();
+    }
+    paint_client_gradient(app, ui);
     player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
@@ -316,9 +321,14 @@ fn page_tint(app: &mut App) -> Option<Color32> {
 
 fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    let gradient_active = app.settings.accent_from_art;
     let tint = page_tint(app);
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new().fill(if gradient_active {
+            Color32::TRANSPARENT
+        } else {
+            palette.window
+        }))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -336,9 +346,12 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 .unwrap_or(0.0);
             let countdown = matches!(&page, Page::Album(id)
                 if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
-            // Countdown pages own their hero gradient. The generic artwork wash
-            // otherwise leaves an unrelated color band behind the search bar.
-            if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+            // Countdown pages own their hero gradient. When the full-client
+            // cover gradient is enabled it spans the entire window smoothly.
+            if !countdown
+                && !gradient_active
+                && let Some((top, bottom)) = header_wash(&palette, overview, tint)
+            {
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -713,6 +726,97 @@ fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i
     fastframe_titlebar::controls(ui, &style, &labels);
 }
 
+const CLIENT_GRADIENT_DURATION: f64 = 0.5;
+const CLIENT_GRADIENT_ID: &str = "client-cover-gradient";
+
+#[derive(Clone, Copy)]
+struct GradientAnim {
+    from: [Color32; 4],
+    to: [Color32; 4],
+    started_at: f64,
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let [ar, ag, ab, aa] = a.to_srgba_unmultiplied();
+    let [br, bg, bb, ba] = b.to_srgba_unmultiplied();
+    let mix = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgba_unmultiplied(mix(ar, br), mix(ag, bg), mix(ab, bb), mix(aa, ba))
+}
+
+fn ease_client_gradient(ctx: &Context, target: [Color32; 4]) -> [Color32; 4] {
+    let id = Id::unique(CLIENT_GRADIENT_ID);
+    let now = ctx.input(|input| input.time);
+    let duration = f64::from(crate::motion::seconds(
+        ctx,
+        CLIENT_GRADIENT_DURATION as f32,
+    ));
+    let mut anim = ctx
+        .data(|data| data.get_temp::<GradientAnim>(id))
+        .unwrap_or(GradientAnim {
+            from: target,
+            to: target,
+            started_at: now - duration,
+        });
+    let current = if duration <= 0.0 || now - anim.started_at >= duration {
+        anim.to
+    } else {
+        let p = ((now - anim.started_at) / duration).clamp(0.0, 1.0) as f32;
+        let eased = 1.0 - (1.0 - p).powi(3);
+        [
+            lerp_color(anim.from[0], anim.to[0], eased),
+            lerp_color(anim.from[1], anim.to[1], eased),
+            lerp_color(anim.from[2], anim.to[2], eased),
+            lerp_color(anim.from[3], anim.to[3], eased),
+        ]
+    };
+    if target != anim.to {
+        anim = GradientAnim {
+            from: current,
+            to: target,
+            started_at: now,
+        };
+    }
+    ctx.data_mut(|data| data.insert_temp(id, anim));
+    let elapsed = now - anim.started_at;
+    if duration > 0.0 && elapsed < duration {
+        // Only repaint while transitioning (~0.5 s); zero repaints when settled.
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        let p = (elapsed / duration).clamp(0.0, 1.0) as f32;
+        let eased = 1.0 - (1.0 - p).powi(3);
+        [
+            lerp_color(anim.from[0], anim.to[0], eased),
+            lerp_color(anim.from[1], anim.to[1], eased),
+            lerp_color(anim.from[2], anim.to[2], eased),
+            lerp_color(anim.from[3], anim.to[3], eased),
+        ]
+    } else {
+        target
+    }
+}
+
+/// Paints one single 4-vertex mesh across the entire client window behind all
+/// panels. Zero extra repaints once the ~0.5 s colour transition finishes.
+fn paint_client_gradient(app: &App, ui: &egui::Ui) {
+    let ctx = ui.ctx();
+    let target = if app.settings.accent_from_art {
+        app.palette.client_gradient(app.now_playing_palette())
+    } else {
+        [app.palette.window; 4]
+    };
+    let [tl, tr, br, bl] = ease_client_gradient(ctx, target);
+    let rect = ctx.content_rect();
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), tl);
+    mesh.colored_vertex(rect.right_top(), tr);
+    mesh.colored_vertex(rect.right_bottom(), br);
+    mesh.colored_vertex(rect.left_bottom(), bl);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 pub fn blend(base: Color32, tint: Color32, amount: f32) -> Color32 {
     let a = egui::Rgba::from(base);
     let b = egui::Rgba::from(tint);
@@ -865,6 +969,46 @@ mod tests {
             header_wash(&palette, false, Some(art)).unwrap().0,
             page,
             "art wins over the wash"
+        );
+    }
+
+    #[test]
+    fn client_gradient_eases_over_half_second_and_settles() {
+        let ctx = egui::Context::default();
+        let dark = [theme::Palette::dark().window; 4];
+        let tinted = [
+            Color32::from_rgb(0x40, 0x20, 0x60),
+            Color32::from_rgb(0x30, 0x20, 0x50),
+            Color32::from_rgb(0x20, 0x18, 0x38),
+            Color32::from_rgb(0x18, 0x14, 0x28),
+        ];
+        let run = |time: f64, target: [Color32; 4]| {
+            let mut out = [Color32::TRANSPARENT; 4];
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    out = ease_client_gradient(ui.ctx(), target);
+                },
+            );
+            output.textures_delta.clear();
+            out
+        };
+        assert_eq!(run(1.0, dark), dark);
+        assert_eq!(
+            run(1.2, tinted),
+            dark,
+            "transition starts at the previous colour"
+        );
+        let mid = run(1.45, tinted);
+        assert_ne!(mid[0], dark[0]);
+        assert_ne!(mid[0], tinted[0]);
+        assert_eq!(
+            run(2.0, tinted),
+            tinted,
+            "transition settles cleanly on target"
         );
     }
 

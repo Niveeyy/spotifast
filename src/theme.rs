@@ -42,22 +42,23 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x0f, 0x11, 0x14),
-            panel: Color32::from_rgb(0x15, 0x18, 0x1c),
-            surface: Color32::from_rgb(0x1d, 0x21, 0x27),
-            surface_hover: Color32::from_rgb(0x26, 0x2b, 0x33),
-            surface_active: Color32::from_rgb(0x2f, 0x35, 0x3f),
-            outline: Color32::from_rgb(0x2a, 0x30, 0x38),
+            // Dark greyish blue-purple base (#14131F) with slightly lighter matching surfaces.
+            window: Color32::from_rgb(0x14, 0x13, 0x1f),
+            panel: Color32::from_rgb(0x1b, 0x1a, 0x29),
+            surface: Color32::from_rgb(0x24, 0x23, 0x35),
+            surface_hover: Color32::from_rgb(0x2e, 0x2c, 0x42),
+            surface_active: Color32::from_rgb(0x37, 0x35, 0x4e),
+            outline: Color32::from_rgb(0x31, 0x30, 0x46),
             text: Color32::from_rgb(0xf2, 0xf4, 0xf6),
             secondary: Color32::from_rgb(0xa9, 0xb1, 0xbc),
-            dim: Color32::from_rgb(0x6e, 0x77, 0x84),
+            dim: Color32::from_rgb(0x78, 0x7e, 0x91),
             accent: Color32::from_rgb(0x1e, 0xd7, 0x60),
             accent_hover: Color32::from_rgb(0x3c, 0xe8, 0x7a),
             on_accent: Color32::from_rgb(0x0a, 0x14, 0x0e),
             danger: Color32::from_rgb(0xf5, 0x71, 0x7f),
             warning: Color32::from_rgb(0xf2, 0xb8, 0x5c),
-            overlay: Color32::from_rgb(0x22, 0x27, 0x2e),
-            shadow: Color32::from_black_alpha(140),
+            overlay: Color32::from_rgb(0x22, 0x21, 0x32),
+            shadow: Color32::from_black_alpha(150),
             tint: Color32::TRANSPARENT,
         }
     }
@@ -112,7 +113,7 @@ impl Palette {
         let max = r.max(g).max(b);
         let min = r.min(g).min(b);
         let lightness = (max + min) / 2.0;
-        let target = if self.dark { 0.30 } else { 0.72 };
+        let target = if self.dark { 0.24 } else { 0.78 };
         let (r, g, b) = if lightness < 0.01 {
             (target, target, target)
         } else {
@@ -124,6 +125,105 @@ impl Palette {
             )
         };
         Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
+    }
+
+    /// Derives one corner colour of the full-client cover gradient, blended
+    /// into `self.window` and clamped in relative luminance so Dark Mode stays
+    /// dark even for pure white/yellow covers and Light Mode stays bright and
+    /// legible for dark text.
+    pub fn gradient_stop_from_art(&self, rgb: [u8; 3], mix: f32) -> Color32 {
+        let mut hsv = egui::ecolor::Hsva::from_srgb(rgb);
+        if self.dark {
+            // Keep saturation tasteful and darken firmly before blending.
+            hsv.s = hsv.s.min(0.62);
+            hsv.v = hsv.v.clamp(0.18, 0.55);
+        } else {
+            // Soft pastel tint in Light Mode.
+            hsv.s = hsv.s.min(0.45);
+            hsv.v = hsv.v.clamp(0.84, 0.98);
+        }
+        let toned = Color32::from(hsv);
+        let base = egui::Rgba::from(self.window);
+        let art = egui::Rgba::from(toned);
+        let amount = mix.clamp(0.0, 1.0);
+        let mut mixed = base * (1.0 - amount) + art * amount;
+        // Clamp final relative luminance for guaranteed text contrast.
+        let lum = 0.2126 * mixed.r() + 0.7152 * mixed.g() + 0.0722 * mixed.b();
+        if self.dark {
+            const DARK_MAX_LUM: f32 = 0.075;
+            if lum > DARK_MAX_LUM {
+                let scale = DARK_MAX_LUM / lum.max(f32::EPSILON);
+                mixed = egui::Rgba::from_rgb(
+                    mixed.r() * scale,
+                    mixed.g() * scale,
+                    mixed.b() * scale,
+                );
+            }
+        } else {
+            const LIGHT_MIN_LUM: f32 = 0.68;
+            if lum < LIGHT_MIN_LUM {
+                let t = ((LIGHT_MIN_LUM - lum) / (1.0 - lum).max(f32::EPSILON)).clamp(0.0, 1.0);
+                mixed = egui::Rgba::from_rgb(
+                    mixed.r() + (1.0 - mixed.r()) * t,
+                    mixed.g() + (1.0 - mixed.g()) * t,
+                    mixed.b() + (1.0 - mixed.b()) * t,
+                );
+            }
+        }
+        let mut out = Color32::from(mixed);
+        out[3] = 255;
+        out
+    }
+
+    /// Four-corner gradient `[top_left, top_right, bottom_right, bottom_left]`
+    /// for the entire client window.
+    pub fn client_gradient(&self, art: Option<&[[u8; 3]]>) -> [Color32; 4] {
+        let Some(colors) = art.filter(|c| !c.is_empty()) else {
+            return [self.window; 4];
+        };
+        let c0 = colors[0];
+        let c1 = colors.get(1).copied().unwrap_or(c0);
+        let c2 = colors.get(2).copied().unwrap_or(c1);
+        if self.dark {
+            [
+                self.gradient_stop_from_art(c0, 0.58),
+                self.gradient_stop_from_art(c1, 0.44),
+                self.gradient_stop_from_art(c2, 0.30),
+                self.gradient_stop_from_art(c0, 0.22),
+            ]
+        } else {
+            [
+                self.gradient_stop_from_art(c0, 0.46),
+                self.gradient_stop_from_art(c1, 0.34),
+                self.gradient_stop_from_art(c2, 0.22),
+                self.gradient_stop_from_art(c0, 0.16),
+            ]
+        }
+    }
+
+    /// Semi-transparent panel backing so the full-client cover gradient shows
+    /// smoothly behind sidebars and bars while keeping separation and contrast.
+    pub fn panel_fill(&self, gradient_active: bool) -> Color32 {
+        if !gradient_active {
+            return self.panel;
+        }
+        if self.dark {
+            self.panel.gamma_multiply(0.42)
+        } else {
+            self.panel.gamma_multiply(0.56)
+        }
+    }
+
+    /// Slightly stronger backing for the player bar so controls pop clearly.
+    pub fn player_bar_fill(&self, gradient_active: bool) -> Color32 {
+        if !gradient_active {
+            return self.panel;
+        }
+        if self.dark {
+            self.panel.gamma_multiply(0.56)
+        } else {
+            self.panel.gamma_multiply(0.72)
+        }
     }
 }
 
@@ -450,20 +550,53 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
     style.url_in_tooltip = false;
 }
 
-/// Inter at its four weights with the monochrome emoji face right behind it
-/// (so every emoji wears the same style, ahead of egui's own pair), then the
-/// installed faces for the scripts Inter lacks, drawn the way the desktop
-/// renders text.
-fn install_fonts(ctx: &egui::Context) {
+/// Futura (if installed) or Jost (installed or bundled variable font) at its
+/// four weights, with the monochrome emoji face and system script fallbacks
+/// right behind it, drawn the way the desktop renders text.
+fn build_fonts() -> egui::FontDefinitions {
     let emoji = egui::FontData::from_static(include_bytes!("../assets/fonts/NotoEmoji.ttf"));
-    // fastframe after eef4014 draws the platform's face by default;
-    // Spotifast keeps Inter.
     let mut fonts = fastframe_fonts::FontSetup::default()
         .primary(fastframe_fonts::Primary::Inter)
         .companion("noto_emoji", std::sync::Arc::new(emoji))
         .definitions();
+
+    let installed = crate::system_fonts::ui_family_faces();
+    let bundled_jost: &'static [u8] = include_bytes!("../assets/fonts/JostVariable.ttf");
+
+    for (slot, weight) in fastframe_fonts::Weight::ALL.into_iter().enumerate() {
+        let mut data = if let Some(faces) = installed {
+            let face = &faces[slot];
+            let mut font = egui::FontData::from_owned(face.bytes.to_vec());
+            font.index = face.index;
+            if let Some(w) = face.variable_weight {
+                font.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", w)]);
+            }
+            font
+        } else {
+            let mut font = egui::FontData::from_static(bundled_jost);
+            font.tweak.coords =
+                egui::epaint::text::VariationCoords::new([(b"wght", weight.value())]);
+            font
+        };
+        data.tweak.y_offset_factor = 0.0;
+        let key = format!("ui-primary-{}", weight.name());
+        fonts
+            .font_data
+            .insert(key.clone(), std::sync::Arc::new(data));
+        let family = fonts.families.entry(weight.family()).or_default();
+        if family.is_empty() {
+            family.push(key);
+        } else {
+            family[0] = key;
+        }
+    }
+
     text_rendering().apply_to(&mut fonts);
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(build_fonts());
 }
 
 fastframe_icons::icons! {
@@ -1581,8 +1714,9 @@ pub(crate) mod tests {
         output.textures_delta.clear();
     }
 
-    /// The monochrome emoji face comes right after Inter at every weight
-    /// and in the monospace family, ahead of egui's own emoji pair.
+    /// The monochrome emoji face comes right after the primary UI face
+    /// (Futura or Jost) at every weight and in the monospace family, ahead of
+    /// egui's own emoji pair.
     #[test]
     fn the_emoji_face_follows_inter_everywhere() {
         let ctx = egui::Context::default();
@@ -1593,7 +1727,11 @@ pub(crate) mod tests {
         let fonts = ctx.fonts(|fonts| fonts.definitions().clone());
         for weight in fastframe_fonts::Weight::ALL {
             let family = &fonts.families[&weight.family()];
-            assert_eq!(family[..2], [weight.name(), "noto_emoji"], "{weight:?}");
+            assert_eq!(
+                family[..2],
+                [format!("ui-primary-{}", weight.name()), "noto_emoji".to_owned()],
+                "{weight:?}"
+            );
         }
         assert_eq!(
             fonts.families[&egui::FontFamily::Monospace][1],
@@ -1770,5 +1908,54 @@ pub(crate) mod tests {
             5.0 + interval,
             "after a pause"
         );
+    }
+
+    #[test]
+    fn dark_palette_uses_blue_purple_base_and_clamps_cover_gradient_luminance() {
+        let dark = Palette::dark();
+        let light = Palette::light();
+        assert_eq!(dark.window, Color32::from_rgb(0x14, 0x13, 0x1f));
+        assert_eq!(dark.client_gradient(None), [dark.window; 4]);
+        assert_eq!(light.client_gradient(None), [light.window; 4]);
+
+        let lum = |c: Color32| {
+            let rgba = egui::Rgba::from(c);
+            0.2126 * rgba.r() + 0.7152 * rgba.g() + 0.0722 * rgba.b()
+        };
+        for cover in [
+            [255, 255, 255],
+            [255, 240, 80],
+            [255, 60, 120],
+            [0, 0, 0],
+        ] {
+            for stop in dark.client_gradient(Some(&[cover])) {
+                assert!(
+                    lum(stop) <= 0.08,
+                    "dark gradient stop too bright for {cover:?}: lum={}",
+                    lum(stop)
+                );
+            }
+            for stop in light.client_gradient(Some(&[cover])) {
+                assert!(
+                    lum(stop) >= 0.67,
+                    "light gradient stop too dark for {cover:?}: lum={}",
+                    lum(stop)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ui_fonts_use_futura_or_jost_with_emoji_fallback() {
+        let fonts = build_fonts();
+        for weight in fastframe_fonts::Weight::ALL {
+            let family = &fonts.families[&weight.family()];
+            assert_eq!(family[0], format!("ui-primary-{}", weight.name()));
+            assert!(
+                family.iter().any(|name| name == "noto_emoji"),
+                "emoji fallback missing for {weight:?}"
+            );
+            assert!(fonts.font_data.contains_key(&family[0]));
+        }
     }
 }

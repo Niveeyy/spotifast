@@ -180,6 +180,22 @@ impl Client {
         Ok(())
     }
 
+    /// Sets Soloist's volume directly and awaits acknowledgement so switching
+    /// back from local playback never plays at a stale or default level.
+    pub async fn set_volume_sync(&self, percent: u8) -> Result<()> {
+        let port = self.endpoint.read().unwrap_or_else(|e| e.into_inner()).port;
+        if let Some(port) = port {
+            let _ = self
+                .rpc(
+                    port,
+                    json!({"command": "set_volume", "volume": percent.min(100)}),
+                    None,
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
     pub async fn dispatch(&self, request: &ApiRequest) -> Option<ApiResponse> {
         let (port, device, active) = {
             let state = self.endpoint.read().unwrap_or_else(|e| e.into_inner());

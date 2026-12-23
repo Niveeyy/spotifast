@@ -46,7 +46,11 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
+    let fill = if app.settings.accent_from_art {
+        palette.player_bar_fill(true)
+    } else {
+        eased_fill(ui.ctx(), palette.panel, app.now_playing_tint())
+    };
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
@@ -88,11 +92,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::CyclePlayerBarVis);
                 }
             }
-            ui.painter().hline(
-                rect.x_range(),
-                rect.top() + 0.5,
-                egui::Stroke::new(1.0, palette.outline),
-            );
+            let line_color = if app.settings.accent_from_art {
+                palette.outline.gamma_multiply(0.45)
+            } else {
+                palette.outline
+            };
+            ui.painter()
+                .hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, line_color));
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -553,20 +559,65 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 app.actions.push(Action::Open(Page::Show(id.clone())));
             }
             responses.push(response);
+        } else if now.artists.len() == 1 {
+            let artist = &now.artists[0];
+            let response = if artist.id.is_some() {
+                theme::link(ui, &artist.name, theme::regular(12.0), palette.secondary)
+            } else {
+                theme::text(ui, &artist.name, theme::regular(12.0), palette.secondary)
+            }
+            .interact(drag_sense);
+            if response.clicked()
+                && let Some(id) = &artist.id
+            {
+                app.actions.push(Action::Open(Page::Artist(id.clone())));
+            }
+            responses.push(response);
         } else {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (index, artist) in now.artists.iter().enumerate() {
-                if index > 0 {
-                    theme::text(ui, ", ", theme::regular(12.0), palette.secondary);
+            let joined: String = now
+                .artists
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let joined_width = crate::bidi::layout_line(
+                ui.painter(),
+                &joined,
+                theme::regular(12.0),
+                palette.secondary,
+            )
+            .size()
+            .x;
+            if joined_width <= text_width {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (index, artist) in now.artists.iter().enumerate() {
+                    if index > 0 {
+                        theme::text(ui, ", ", theme::regular(12.0), palette.secondary);
+                    }
+                    let response = if artist.id.is_some() {
+                        theme::link(ui, &artist.name, theme::regular(12.0), palette.secondary)
+                    } else {
+                        theme::text(ui, &artist.name, theme::regular(12.0), palette.secondary)
+                    }
+                    .interact(drag_sense);
+                    if response.clicked()
+                        && let Some(id) = &artist.id
+                    {
+                        app.actions.push(Action::Open(Page::Artist(id.clone())));
+                    }
+                    responses.push(response);
                 }
-                let response = if artist.id.is_some() {
-                    theme::link(ui, &artist.name, theme::regular(12.0), palette.secondary)
+            } else {
+                let first_id = now.artists.iter().find_map(|a| a.id.as_ref());
+                let response = if first_id.is_some() {
+                    theme::link(ui, &joined, theme::regular(12.0), palette.secondary)
                 } else {
-                    theme::text(ui, &artist.name, theme::regular(12.0), palette.secondary)
+                    theme::text(ui, &joined, theme::regular(12.0), palette.secondary)
                 }
-                .interact(drag_sense);
+                .interact(drag_sense)
+                .on_hover_text(&joined);
                 if response.clicked()
-                    && let Some(id) = &artist.id
+                    && let Some(id) = first_id
                 {
                     app.actions.push(Action::Open(Page::Artist(id.clone())));
                 }

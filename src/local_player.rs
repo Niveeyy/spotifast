@@ -279,6 +279,7 @@ pub enum LocalCmd {
         path: PathBuf,
         start_ms: u32,
         playing: bool,
+        volume: u8,
     },
     Play {
         generation: u64,
@@ -325,6 +326,10 @@ pub enum LocalEvent {
 
 pub type LocalEventSink = Arc<dyn Fn(LocalEvent) + Send + Sync>;
 
+/// Short fade duration for Play, Pause, Skip, and Stop to avoid clicks.
+const FADE_MS: f32 = 35.0;
+const FADE_WAIT_LIMIT: Duration = Duration::from_millis(45);
+
 /// Lazily-spawned standalone local audio player.
 ///
 /// Consumes zero threads and opens no audio device until the first local file
@@ -335,6 +340,8 @@ pub struct LocalPlayer {
     stop_flag: Arc<AtomicBool>,
     latest_generation: Arc<AtomicU64>,
     volume_bits: Arc<AtomicU64>,
+    fade_target_bits: Arc<AtomicU64>,
+    fade_current_bits: Arc<AtomicU64>,
     tap: Arc<AudioTap>,
     eq: SharedEq,
     on_event: LocalEventSink,
@@ -342,14 +349,21 @@ pub struct LocalPlayer {
 }
 
 impl LocalPlayer {
-    pub fn new(tap: Arc<AudioTap>, eq: SharedEq, buffer_ms: u32, on_event: LocalEventSink) -> Self {
+    pub fn new(
+        tap: Arc<AudioTap>,
+        eq: SharedEq,
+        buffer_ms: u32,
+        initial_volume_percent: u8,
+        on_event: LocalEventSink,
+    ) -> Self {
+        let initial_gain = f64::from(soloist_matched_gain(initial_volume_percent));
         Self {
             tx: Mutex::new(None),
             stop_flag: Arc::new(AtomicBool::new(false)),
             latest_generation: Arc::new(AtomicU64::new(0)),
-            volume_bits: Arc::new(AtomicU64::new(
-                f64::from(soloist_matched_gain(100)).to_bits(),
-            )),
+            volume_bits: Arc::new(AtomicU64::new(initial_gain.to_bits())),
+            fade_target_bits: Arc::new(AtomicU64::new(0.0_f64.to_bits())),
+            fade_current_bits: Arc::new(AtomicU64::new(0.0_f64.to_bits())),
             tap,
             eq,
             on_event,
@@ -386,7 +400,11 @@ impl LocalPlayer {
                 self.set_volume(*percent);
                 return;
             }
-            LocalCmd::Load { generation, .. } => {
+            LocalCmd::Load {
+                generation, volume, ..
+            } => {
+                // Set the exact volume BEFORE any audio thread work or sample output.
+                self.set_volume(*volume);
                 self.latest_generation.store(*generation, Ordering::SeqCst);
                 self.stop_flag.store(false, Ordering::SeqCst);
             }
@@ -413,6 +431,8 @@ impl LocalPlayer {
         let (tx, rx) = mpsc::channel();
         let stop_flag = Arc::clone(&self.stop_flag);
         let volume_bits = Arc::clone(&self.volume_bits);
+        let fade_target_bits = Arc::clone(&self.fade_target_bits);
+        let fade_current_bits = Arc::clone(&self.fade_current_bits);
         let tap = Arc::clone(&self.tap);
         let eq = Arc::clone(&self.eq);
         let on_event = Arc::clone(&self.on_event);
@@ -424,7 +444,17 @@ impl LocalPlayer {
         let spawned = thread::Builder::new()
             .name("spotifast-local-player".into())
             .spawn(move || {
-                run_worker(rx, stop_flag, volume_bits, tap, eq, buffer_ms, on_event);
+                run_worker(
+                    rx,
+                    stop_flag,
+                    volume_bits,
+                    fade_target_bits,
+                    fade_current_bits,
+                    tap,
+                    eq,
+                    buffer_ms,
+                    on_event,
+                );
             });
         if spawned.is_ok() {
             *slot = Some(tx);
@@ -462,10 +492,13 @@ struct AudioOut {
 
 struct LocalRender {
     volume_bits: Arc<AtomicU64>,
+    fade_target_bits: Arc<AtomicU64>,
+    fade_current_bits: Arc<AtomicU64>,
     source: Option<rodio::mixer::MixerSource>,
     format: (u32, u16),
     made: Arc<Mutex<Option<(rodio::mixer::Mixer, u32)>>>,
     current_gain: f32,
+    current_fade: f32,
 }
 
 impl fastframe_audio::Render for LocalRender {
@@ -487,32 +520,55 @@ impl fastframe_audio::Render for LocalRender {
             out.fill(0.0);
             return;
         };
-        let target = f64::from_bits(self.volume_bits.load(Ordering::Relaxed)) as f32;
+        let target_vol = f64::from_bits(self.volume_bits.load(Ordering::Relaxed)) as f32;
+        let target_fade = f64::from_bits(self.fade_target_bits.load(Ordering::Relaxed)) as f32;
         let channels = usize::from(self.format.1).max(1);
-        let step = 1.0 / (self.format.0.max(1) as f32 * 0.02);
+        let rate = self.format.0.max(1) as f32;
+        let vol_step = 1.0 / (rate * 0.02);
+        let fade_step = 1.0 / (rate * (FADE_MS / 1000.0));
         for frame in out.chunks_mut(channels) {
-            let diff = target - self.current_gain;
-            if diff.abs() <= step {
-                self.current_gain = target;
+            let vdiff = target_vol - self.current_gain;
+            if vdiff.abs() <= vol_step {
+                self.current_gain = target_vol;
             } else {
-                self.current_gain += diff.signum() * step;
+                self.current_gain += vdiff.signum() * vol_step;
             }
+            let fdiff = target_fade - self.current_fade;
+            if fdiff.abs() <= fade_step {
+                self.current_fade = target_fade;
+            } else {
+                self.current_fade += fdiff.signum() * fade_step;
+            }
+            let gain = self.current_gain * self.current_fade;
             for sample in frame {
-                *sample = source.next().unwrap_or(0.0) * self.current_gain;
+                *sample = source.next().unwrap_or(0.0) * gain;
             }
         }
+        self.fade_current_bits
+            .store(f64::from(self.current_fade).to_bits(), Ordering::Relaxed);
     }
 }
 
 impl AudioOut {
-    fn open(volume_bits: Arc<AtomicU64>, buffer_ms: u32) -> Result<Self, String> {
+    fn open(
+        volume_bits: Arc<AtomicU64>,
+        fade_target_bits: Arc<AtomicU64>,
+        fade_current_bits: Arc<AtomicU64>,
+        buffer_ms: u32,
+    ) -> Result<Self, String> {
+        let initial_gain = f64::from_bits(volume_bits.load(Ordering::Relaxed)) as f32;
         let made = Arc::new(Mutex::new(None));
         let render = LocalRender {
             volume_bits,
+            fade_target_bits,
+            fade_current_bits,
             source: None,
             format: (0, 0),
             made: Arc::clone(&made),
-            current_gain: 0.0,
+            // Start directly at the persisted user volume (never 100% or uninitialized).
+            current_gain: initial_gain,
+            // Start faded out so every track begins with a smooth click-free ramp.
+            current_fade: 0.0,
         };
         let options = OutputOptions {
             device: Device::Default,
@@ -758,10 +814,24 @@ impl Source for StereoChunk {
     }
 }
 
+fn fade_out_and_wait(fade_target_bits: &AtomicU64, fade_current_bits: &AtomicU64) {
+    fade_target_bits.store(0.0_f64.to_bits(), Ordering::Relaxed);
+    let start = Instant::now();
+    while start.elapsed() < FADE_WAIT_LIMIT {
+        if f64::from_bits(fade_current_bits.load(Ordering::Relaxed)) <= 0.005 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_worker(
     rx: mpsc::Receiver<LocalCmd>,
     stop_flag: Arc<AtomicBool>,
     volume_bits: Arc<AtomicU64>,
+    fade_target_bits: Arc<AtomicU64>,
+    fade_current_bits: Arc<AtomicU64>,
     tap: Arc<AudioTap>,
     eq_shared: SharedEq,
     buffer_ms: u32,
@@ -796,17 +866,25 @@ fn run_worker(
             match cmd {
                 LocalCmd::Shutdown => {
                     if let Some(out) = &mut out {
+                        if playing {
+                            fade_out_and_wait(&fade_target_bits, &fade_current_bits);
+                        }
                         out.pause();
                         out.reset_sink();
                     }
+                    fade_target_bits.store(0.0_f64.to_bits(), Ordering::Relaxed);
                     tap.clear();
                     return;
                 }
                 LocalCmd::Stop { ack } => {
                     if let Some(out) = &mut out {
+                        if playing {
+                            fade_out_and_wait(&fade_target_bits, &fade_current_bits);
+                        }
                         out.pause();
                         out.reset_sink();
                     }
+                    fade_target_bits.store(0.0_f64.to_bits(), Ordering::Relaxed);
                     let old_gen = generation;
                     track = None;
                     playing = false;
@@ -833,11 +911,19 @@ fn run_worker(
                     path,
                     start_ms,
                     playing: want_play,
+                    volume,
                 } => {
                     if let Some(out) = &mut out {
+                        if playing {
+                            fade_out_and_wait(&fade_target_bits, &fade_current_bits);
+                        }
                         out.pause();
                         out.reset_sink();
                     }
+                    // Ensure the exact target volume is locked in before opening or decoding.
+                    let gain = f64::from(soloist_matched_gain(volume));
+                    volume_bits.store(gain.to_bits(), Ordering::Relaxed);
+                    fade_target_bits.store(0.0_f64.to_bits(), Ordering::Relaxed);
                     tap.clear();
                     generation = new_gen;
                     track = None;
@@ -868,7 +954,12 @@ fn run_worker(
                     }
 
                     if out.is_none() {
-                        match AudioOut::open(Arc::clone(&volume_bits), buffer_ms) {
+                        match AudioOut::open(
+                            Arc::clone(&volume_bits),
+                            Arc::clone(&fade_target_bits),
+                            Arc::clone(&fade_current_bits),
+                            buffer_ms,
+                        ) {
                             Ok(audio) => out = Some(audio),
                             Err(message) => {
                                 on_event(LocalEvent::Error {
@@ -889,8 +980,10 @@ fn run_worker(
                     playing = want_play;
                     if let Some(audio) = &mut out {
                         if playing {
+                            fade_target_bits.store(1.0_f64.to_bits(), Ordering::Relaxed);
                             audio.resume();
                         } else {
+                            fade_target_bits.store(0.0_f64.to_bits(), Ordering::Relaxed);
                             audio.pause();
                         }
                     }
@@ -907,6 +1000,7 @@ fn run_worker(
                 } if cmd_gen == generation => {
                     if let (Some(t), Some(audio)) = (&track, &mut out) {
                         playing = true;
+                        fade_target_bits.store(1.0_f64.to_bits(), Ordering::Relaxed);
                         audio.resume();
                         on_event(LocalEvent::State {
                             generation,
@@ -920,6 +1014,7 @@ fn run_worker(
                 } if cmd_gen == generation => {
                     if let (Some(t), Some(audio)) = (&track, &mut out) {
                         playing = false;
+                        fade_out_and_wait(&fade_target_bits, &fade_current_bits);
                         audio.pause();
                         on_event(LocalEvent::State {
                             generation,
@@ -1133,5 +1228,27 @@ mod tests {
             to_stereo(&[0.1, 0.2, 0.9, 0.3, 0.4, 0.8], 3),
             vec![0.1, 0.2, 0.3, 0.4]
         );
+    }
+
+    #[test]
+    fn initial_volume_is_applied_before_first_sample() {
+        let player = LocalPlayer::new(
+            AudioTap::new(),
+            SharedEq::default(),
+            100,
+            35,
+            Arc::new(|_| {}),
+        );
+        let gain = f64::from_bits(player.volume_bits.load(Ordering::Relaxed)) as f32;
+        let expected = soloist_matched_gain(35);
+        assert!(
+            (gain - expected).abs() < 1e-5,
+            "expected initial gain {expected}, got {gain}"
+        );
+        assert!(gain < 0.2, "must not start at 100% volume");
+
+        player.set_volume(20);
+        let updated = f64::from_bits(player.volume_bits.load(Ordering::Relaxed)) as f32;
+        assert!((updated - soloist_matched_gain(20)).abs() < 1e-5);
     }
 }

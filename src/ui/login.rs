@@ -107,7 +107,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 .fill(palette.panel)
                 .stroke(Stroke::new(1.0, palette.outline))
                 .corner_radius(CornerRadius::same(theme::RADIUS + 8))
-                .inner_margin(Margin::same(36))
+                .inner_margin(Margin::symmetric(36, 24))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 16],
                     blur: 48,
@@ -117,7 +117,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 .show(&mut card_ui, |ui| {
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("login-card-scroll")
-                        .max_height((card.height() - 72.0).max(0.0))
+                        .max_height((card.height() - 48.0).max(0.0))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.set_width(inner);
@@ -203,7 +203,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
     ui.spacing_mut().item_spacing.y = 8.0;
     // Beside the steps the card has more to hold in the same height, so
     // the heading is smaller.
-    let logo_size = if steps { 56.0 } else { 72.0 };
+    let logo_size = if steps { 56.0 } else { 64.0 };
     let (logo, _) = ui.allocate_exact_size(Vec2::splat(logo_size), egui::Sense::hover());
     theme::logo(ui, logo.center(), logo_size);
     ui.add_space(6.0);
@@ -221,7 +221,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
             palette.secondary,
         );
     }
-    ui.add_space(if steps { 12.0 } else { 22.0 });
+    ui.add_space(if steps { 10.0 } else { 14.0 });
     match &app.auth {
         AuthStatus::WaitingForBrowser { url } => {
             let url = url.clone();

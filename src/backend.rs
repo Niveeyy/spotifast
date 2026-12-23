@@ -807,6 +807,7 @@ pub enum Command {
         request: ApiRequest,
         shuffle_off: bool,
         repeat_track: bool,
+        volume: Option<u8>,
     },
     /// Send a direct command to the standalone local file player.
     LocalPlayer(crate::local_player::LocalCmd),
@@ -2096,10 +2097,12 @@ impl Worker {
     ) -> Self {
         let lp_events = events.clone();
         let lp_waker = waker.clone();
+        let initial_volume_percent = crate::app::volume_to_percent(engine_config.initial_volume);
         let local_player = Arc::new(crate::local_player::LocalPlayer::new(
             Arc::clone(&engine_config.tap),
             Arc::clone(&engine_config.eq),
             engine_config.buffer_ms,
+            initial_volume_percent,
             Arc::new(move |event| {
                 let _ = lp_events.send(Event::LocalFile(event));
                 lp_waker.wake();
@@ -2534,6 +2537,7 @@ impl Worker {
                             .latest_generation()
                             .load(std::sync::atomic::Ordering::SeqCst)
                             != generation
+                            || path.as_os_str().is_empty()
                         {
                             return;
                         }
@@ -2542,6 +2546,7 @@ impl Worker {
                             path,
                             start_ms,
                             playing,
+                            volume,
                         });
                     });
                 }
@@ -2550,6 +2555,7 @@ impl Worker {
                     request,
                     shuffle_off,
                     repeat_track,
+                    volume,
                 } => {
                     self.local_player.set_latest_generation(generation);
                     let ack = self.local_player.stop_sync();
@@ -2566,6 +2572,13 @@ impl Worker {
                             return;
                         }
                         if let Some(soloist) = soloist {
+                            if let Some(percent) = volume {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    soloist.set_volume_sync(percent),
+                                )
+                                .await;
+                            }
                             if shuffle_off {
                                 let _ = tokio::time::timeout(
                                     Duration::from_secs(2),

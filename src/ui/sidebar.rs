@@ -547,12 +547,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.settings.sidebar_width,
         ui.available_width() - super::topbar::least_width(ui.ctx()) - beside,
     );
+    let panel_fill = palette.panel_fill(app.settings.accent_from_art);
     let panel = egui::Panel::left("sidebar")
         .resizable(true)
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
+        .frame(Frame::new().fill(panel_fill).inner_margin(Margin {
             left: 12,
             right: 8,
             top,
@@ -572,6 +573,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     let width = response.response.rect.width();
+    if app.settings.accent_from_art {
+        let rect = response.response.rect;
+        ui.painter().vline(
+            rect.right() - 0.5,
+            rect.y_range(),
+            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
+        );
+    }
     if (width - app.settings.sidebar_width).abs() > 1.0
         && super::panel_width_chosen(ui, "sidebar", &fit)
     {
@@ -602,6 +611,7 @@ fn reserve_expanded_art(ui: &mut egui::Ui, rect: Rect) {
 
 /// In grid mode content continues behind the shared fixed artwork.
 fn paint_grid_art_mask(app: &App, ui: &egui::Ui, rect: Rect) {
+    let fill = app.palette.panel_fill(app.settings.accent_from_art);
     let bottom_fade_rect = Rect::from_min_max(
         pos2(ui.max_rect().left(), rect.bottom() - 64.0),
         pos2(ui.max_rect().right(), rect.bottom()),
@@ -610,7 +620,7 @@ fn paint_grid_art_mask(app: &App, ui: &egui::Ui, rect: Rect) {
         ui,
         bottom_fade_rect,
         egui::Color32::TRANSPARENT,
-        app.palette.panel,
+        fill,
     );
     ui.painter().rect_filled(
         Rect::from_min_max(
@@ -618,7 +628,7 @@ fn paint_grid_art_mask(app: &App, ui: &egui::Ui, rect: Rect) {
             ui.max_rect().right_bottom(),
         ),
         0.0,
-        app.palette.panel,
+        fill,
     );
 }
 
@@ -995,6 +1005,19 @@ fn nav_row(
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
     if ui.is_rect_visible(rect) {
+        if active {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(theme::RADIUS_SMALL + 2),
+                palette.surface_active.gamma_multiply(0.65),
+            );
+        } else if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(theme::RADIUS_SMALL + 2),
+                palette.surface_hover.gamma_multiply(0.55),
+            );
+        }
         let color = if active || response.hovered() {
             palette.text
         } else {
@@ -1003,13 +1026,19 @@ fn nav_row(
         let icon_rect =
             Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(22.0));
         icon.image(color, 22.0).paint_at(ui, icon_rect);
-        ui.painter().text(
-            pos2(rect.left() + 46.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
+        let text_left = rect.left() + 46.0;
+        let max_width = (rect.right() - 8.0 - text_left).max(0.0);
+        let galley = crate::bidi::layout(
+            ui.painter(),
             label,
             theme::bold(15.0),
             color,
+            max_width,
+            1,
+            Some(crate::bidi::ELLIPSIS),
         );
+        let pos = pos2(text_left, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, color);
     }
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label)

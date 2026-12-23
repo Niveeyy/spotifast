@@ -5,7 +5,7 @@
 //! for one family by name.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use skrifa::MetadataProvider as _;
 
@@ -13,6 +13,155 @@ use skrifa::MetadataProvider as _;
 pub struct PlaylistFace {
     pub bytes: Vec<u8>,
     pub index: u32,
+}
+
+/// A face selected for the primary UI font (Futura or Jost).
+pub struct UiFace {
+    pub bytes: Arc<[u8]>,
+    pub index: u32,
+    /// Value for the variable font `wght` axis when the face is variable.
+    pub variable_weight: Option<f32>,
+}
+
+/// The four weights the UI uses, in order: Regular, Medium, SemiBold, Bold.
+pub const UI_WEIGHTS: [f32; 4] = [400.0, 500.0, 600.0, 700.0];
+
+/// Returns installed faces for Futura (preferred) or Jost across the four UI
+/// weights. Returns `None` when neither family is installed so the caller can
+/// fall back to the bundled Jost variable font.
+pub fn ui_family_faces() -> Option<&'static [UiFace; 4]> {
+    static FACES: OnceLock<Option<[UiFace; 4]>> = OnceLock::new();
+    FACES
+        .get_or_init(|| {
+            if cfg!(test) {
+                // Keep unit tests deterministic and fast across machines.
+                return find_ui_family(&["futura", "jost"]);
+            }
+            find_ui_family(&["futura", "jost"])
+        })
+        .as_ref()
+}
+
+/// Searches installed fonts for the first family in `wanted` (case-insensitive)
+/// and picks the closest face for each weight in [`UI_WEIGHTS`].
+fn find_ui_family(wanted: &[&str]) -> Option<[UiFace; 4]> {
+    struct Candidate {
+        rank: usize,
+        path: PathBuf,
+        index: u32,
+        weight: f32,
+        variable_range: Option<(f32, f32)>,
+    }
+
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut best_rank: Option<usize> = None;
+
+    for dir in fastframe_fonts::system::font_directories() {
+        walk_fonts(&dir, 0, &mut |path| {
+            let Ok(file) = std::fs::File::open(path) else {
+                return;
+            };
+            let Ok(map) = (unsafe { memmap2::Mmap::map(&file) }) else {
+                return;
+            };
+            let faces: Vec<(u32, skrifa::FontRef)> = match skrifa::raw::FileRef::new(&map) {
+                Ok(skrifa::raw::FileRef::Font(font)) => vec![(0, font)],
+                Ok(skrifa::raw::FileRef::Collection(collection)) => (0..collection
+                    .len()
+                    .min(MAX_FACES))
+                    .filter_map(|index| collection.get(index).ok().map(|font| (index, font)))
+                    .collect(),
+                Err(_) => return,
+            };
+            for (index, font) in faces {
+                if font.attributes().style != skrifa::attribute::Style::Normal {
+                    continue;
+                }
+                let typographic = font
+                    .localized_strings(skrifa::string::StringId::TYPOGRAPHIC_FAMILY_NAME)
+                    .english_or_first()
+                    .map(|name| name.to_string().to_lowercase());
+                let family = font
+                    .localized_strings(skrifa::string::StringId::FAMILY_NAME)
+                    .english_or_first()
+                    .map(|name| name.to_string().to_lowercase());
+                let rank = wanted.iter().position(|name| {
+                    typographic.as_deref() == Some(*name) || family.as_deref() == Some(*name)
+                });
+                let Some(rank) = rank else {
+                    continue;
+                };
+                if best_rank.is_some_and(|best| rank > best) {
+                    continue;
+                }
+                if best_rank.is_none_or(|best| rank < best) {
+                    best_rank = Some(rank);
+                }
+                let variable_range = font
+                    .axes()
+                    .iter()
+                    .find(|axis| axis.tag() == skrifa::Tag::new(b"wght"))
+                    .map(|axis| (axis.min_value(), axis.max_value()));
+                candidates.push(Candidate {
+                    rank,
+                    path: path.to_path_buf(),
+                    index,
+                    weight: font.attributes().weight.value(),
+                    variable_range,
+                });
+            }
+        });
+    }
+
+    let best_rank = best_rank?;
+    candidates.retain(|c| c.rank == best_rank);
+    if candidates.is_empty() {
+        return None;
+    }
+
+    let mut file_cache: std::collections::HashMap<PathBuf, Arc<[u8]>> =
+        std::collections::HashMap::new();
+    let mut picked: Vec<UiFace> = Vec::with_capacity(UI_WEIGHTS.len());
+    for target in UI_WEIGHTS {
+        let best = candidates.iter().min_by(|a, b| {
+            let dist = |c: &Candidate| {
+                if let Some((min_w, max_w)) = c.variable_range {
+                    if (min_w..=max_w).contains(&target) {
+                        0.0
+                    } else {
+                        (target - min_w).abs().min((target - max_w).abs())
+                    }
+                } else {
+                    (target - c.weight).abs()
+                }
+            };
+            dist(a)
+                .total_cmp(&dist(b))
+                .then_with(|| a.path.cmp(&b.path))
+                .then_with(|| a.index.cmp(&b.index))
+        })?;
+        let bytes = if let Some(cached) = file_cache.get(&best.path) {
+            Arc::clone(cached)
+        } else {
+            let raw: Arc<[u8]> = std::fs::read(&best.path).ok()?.into();
+            file_cache.insert(best.path.clone(), Arc::clone(&raw));
+            raw
+        };
+        let variable_weight = best
+            .variable_range
+            .map(|(min_w, max_w)| target.clamp(min_w, max_w));
+        log::debug!(
+            "ui font face for {target}: {} (face {}, var={variable_weight:?})",
+            best.path.display(),
+            best.index
+        );
+        picked.push(UiFace {
+            bytes,
+            index: best.index,
+            variable_weight,
+        });
+    }
+    picked.try_into().ok()
 }
 
 /// How deep to walk each font directory. Distributions nest a level or two

@@ -1360,9 +1360,15 @@ impl App {
         backend
             .soloist_output_volume
             .set(session.soloist_output_volume.unwrap_or(100));
+        let initial_volume_percent = session
+            .soloist_volume
+            .unwrap_or_else(|| volume_to_percent(settings.volume));
         if let Some(volume) = session.soloist_volume {
             backend.soloist_output_volume.remember(volume);
         }
+        backend.send(Command::LocalPlayer(crate::local_player::LocalCmd::Volume(
+            initial_volume_percent,
+        )));
         let soloist_onboarding = session.soloist_onboarding.restore(settings.soloist_enabled);
         let wake = waker.clone();
         let media_controls = options
@@ -1672,7 +1678,7 @@ impl App {
             local_files_unreadable: std::sync::Arc::default(),
             hybrid_playlist: None,
             hybrid_local: HybridLocalState {
-                volume_percent: volume_to_percent(settings.volume),
+                volume_percent: initial_volume_percent,
                 repeat: RepeatMode::from_api(&session.repeat),
                 ..Default::default()
             },
@@ -2957,7 +2963,8 @@ impl App {
         self.accents.get(&url).copied()
     }
 
-    /// The playing art's colours, the accent first, for the visualizer.
+    /// The playing art's colours, the accent first, for the visualizer and
+    /// full-client cover gradient.
     pub fn now_playing_palette(&self) -> Option<&[[u8; 3]]> {
         if !self.settings.accent_from_art {
             return None;
@@ -2965,6 +2972,20 @@ impl App {
         let now = self.now_playing()?;
         let url = now.art_small.or(now.art_url)?;
         self.art_palettes.get(&url).map(Vec::as_slice)
+    }
+
+    /// Triggers one-time async colour extraction for the currently playing
+    /// song's cover (including embedded covers from local files) if not cached.
+    pub fn ensure_now_playing_accent(&mut self) {
+        if !self.settings.accent_from_art {
+            return;
+        }
+        let url = self
+            .now_playing()
+            .and_then(|now| now.art_small.or(now.art_url));
+        if let Some(url) = url {
+            let _ = self.tint_for(Some(&url));
+        }
     }
 
     pub fn tint_for(&mut self, url: Option<&str>) -> Option<Color32> {
@@ -4316,6 +4337,9 @@ impl App {
         if held_volume.is_none() && state.volume != self.settings.volume {
             self.settings.volume = state.volume;
             self.settings_dirty = true;
+            if !self.hybrid_local.active {
+                self.hybrid_local.volume_percent = volume_to_percent(state.volume);
+            }
         }
         if state.seek_sequence != self.local.seek_sequence || track_changed {
             self.pending_local_position = None;
@@ -10694,6 +10718,15 @@ impl App {
         }
         let percent = volume_to_percent(volume);
         device.volume_percent = Some(percent);
+        if self.soloist_device_id.as_deref() == Some(device_id)
+            && self.pending_remote_volume.is_none()
+        {
+            self.hybrid_local.volume_percent = percent;
+            self.backend
+                .send(Command::LocalPlayer(crate::local_player::LocalCmd::Volume(
+                    percent,
+                )));
+        }
         // Whether the push may come from the device a volume was set on.
         let pushed_by = |id: Option<&str>| id.is_none_or(|id| id == device_id);
         // A push from another device, or of a level further off, ends a
@@ -12100,7 +12133,8 @@ impl App {
 
     fn set_volume(&mut self, percent: u8, settle: bool) {
         let percent = percent.min(100);
-        if self.hybrid_local.active || self.hybrid_playlist.is_some() {
+        if self.hybrid_local.active || self.hybrid_playlist.is_some() || self.targets_own_soloist()
+        {
             self.hybrid_local.volume_percent = percent;
             self.backend
                 .send(Command::LocalPlayer(crate::local_player::LocalCmd::Volume(
@@ -13404,18 +13438,15 @@ impl App {
                 request,
                 shuffle_off: true,
                 repeat_track,
+                volume: Some(self.current_hybrid_volume()),
             });
         }
     }
 
+    /// Central volume for hybrid/local playback. Never reads back a stray
+    /// default 100% from Soloist's fresh audio stream.
     fn current_hybrid_volume(&self) -> u8 {
-        if let Some(percent) = self.backend.soloist_output_volume.remembered() {
-            return percent;
-        }
-        self.remote_fresh()
-            .and_then(|r| r.state.device.as_ref())
-            .and_then(|d| d.volume_percent)
-            .unwrap_or(self.hybrid_local.volume_percent)
+        self.hybrid_local.volume_percent.min(100)
     }
 
     fn hybrid_step(&mut self, forward: bool) {
@@ -13625,13 +13656,14 @@ impl App {
             } else if self.hybrid_local.repeat == RepeatMode::Context {
                 self.start_hybrid_cursor(0);
             } else {
-                // Pause Soloist in case Autoplay jumped ahead.
+                // Pause Soloist in case Autoplay jumped ahead; keep current volume.
+                let volume = self.current_hybrid_volume();
                 self.backend.send(Command::PlayLocalAfterPauseSoloist {
                     generation: self.hybrid_gen.wrapping_add(1),
                     path: PathBuf::new(),
                     start_ms: 0,
                     playing: false,
-                    volume: 0,
+                    volume,
                     pause_soloist: true,
                 });
                 self.optimistic_playing = Some((false, Instant::now()));

@@ -35,7 +35,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(palette.panel)
+                .fill(palette.panel_fill(app.settings.accent_from_art))
                 .inner_margin(Margin::symmetric(12, 12)),
         );
     let response = panel.show(ui, |ui| {
@@ -79,6 +79,14 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     // The Listening activity panel shares the Queue panel's width, so switching
     // between the two never moves the page.
     let width = response.response.rect.width();
+    if app.settings.accent_from_art {
+        let rect = response.response.rect;
+        ui.painter().vline(
+            rect.left() + 0.5,
+            rect.y_range(),
+            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
+        );
+    }
     if (width - app.settings.queue_width).abs() > 1.0
         && super::panel_width_chosen(ui, "friends-panel", &fit)
     {

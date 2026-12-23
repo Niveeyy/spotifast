@@ -1385,7 +1385,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             accent_from_art.clone(),
             gettext(
                 locale,
-                "Use the current cover's colour on pages and the player bar.",
+                "Show a soft colour gradient from the current cover across the whole window.",
             ),
         ),
         RowText::new(

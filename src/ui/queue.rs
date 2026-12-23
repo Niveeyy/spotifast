@@ -50,7 +50,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(palette.panel)
+                .fill(palette.panel_fill(app.settings.accent_from_art))
                 .inner_margin(Margin::symmetric(12, 12)),
         );
     let response = panel.show(ui, |ui| {
@@ -134,6 +134,14 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         );
     });
     let width = response.response.rect.width();
+    if app.settings.accent_from_art {
+        let rect = response.response.rect;
+        ui.painter().vline(
+            rect.left() + 0.5,
+            rect.y_range(),
+            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
+        );
+    }
     // Adopt the drawn width only from the person's own drag. The panel
     // also draws clamped copies of widths chosen elsewhere (the
     // fullscreen column shares this setting below the panel minimum),

@@ -1034,6 +1034,10 @@ impl fastframe_ui::TableStyle for SongTableStyle {
             palette
                 .secondary
                 .gamma_multiply(if row.state.hovered { 0.30 } else { 0.20 })
+        } else if row.state.current {
+            palette
+                .accent
+                .gamma_multiply(if row.state.hovered { 0.14 } else { 0.08 })
         } else if row.state.hovered {
             widgets::row_hover_fill(palette)
         } else {
