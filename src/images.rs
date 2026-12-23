@@ -769,20 +769,29 @@ impl BytesLoader for ArtLoader {
 
 /// The most colours [`art_palette`] reads from one cover.
 const PALETTE_COLOURS: usize = 4;
-/// The share of a cover a colour must hold, by the weight that favours vivid
-/// mid-tones, to join its palette, so a few stray pixels colour nothing.
-const PALETTE_SHARE: f32 = 0.06;
+/// The share of a cover a colour must hold, by area-first weight, to join
+/// its palette, so a few stray pixels or tiny dots colour nothing.
+const PALETTE_SHARE: f32 = 0.08;
 /// How far round the colour wheel two palette colours must be apart, as a
 /// fraction of a turn.
 const PALETTE_HUE_GAP: f32 = 1.0 / 12.0;
+/// Minimum share of meaningfully chromatic pixels before a cover is treated
+/// as colourful rather than monochrome (black / grey / white).
+const CHROMATIC_COVER_SHARE: f32 = 0.08;
+/// Minimum RGB channel spread (`max - min`) for a pixel to count as chromatic
+/// instead of JPEG/compression noise or neutral shading.
+const CHROMATIC_MIN_CHROMA: u8 = 28;
+/// Minimum brightness (`max(r, g, b)`) for a pixel to count as chromatic.
+const CHROMATIC_MIN_VALUE: u8 = 48;
+/// Minimum HSV saturation for a pixel to count as chromatic.
+const CHROMATIC_MIN_SAT: f32 = 0.22;
 
 /// The colours that represent an album cover, at most four,
-/// for the player bar's visualizer to sweep across. The first is the cover's
-/// accent, suitable for tinting a dark or light surface: the most common
-/// saturated hue, with its lightness pulled into a range that still reads as
-/// a background. The rest are the cover's other hues, the most common first,
-/// each far enough round the colour wheel from the ones before to tell apart;
-/// its greys count as one colour. Empty for a cover with no colour to
+/// for the player bar's visualizer and the full-client background gradient.
+/// Near-monochrome covers (black, grey, white, including ones with faint
+/// compression noise) return strictly neutral greyscale colours (`r == g == b`).
+/// Colourful covers return their truly dominant colours by area, keeping
+/// small bright specks from taking over. Empty for a cover with no colour to
 /// give; an error when the bytes do not decode, so the cover can be
 /// downloaded again.
 pub fn art_palette(bytes: &[u8]) -> Result<Vec<[u8; 3]>, String> {
@@ -804,9 +813,8 @@ pub fn art_palette(bytes: &[u8]) -> Result<Vec<[u8; 3]>, String> {
             None => groups.push((weight, colour)),
         }
     }
-    // The accent leads whatever its group weighs: it is the colour the
-    // interface is tinted with, and the visualizer's bass when it is a hue.
-    groups[1..].sort_by_key(|(weight, _)| std::cmp::Reverse(*weight));
+    // Order all groups by total weight so the truly dominant colour leads.
+    groups.sort_by_key(|(weight, _)| std::cmp::Reverse(*weight));
     let accent = groups[0].1;
     Ok(std::iter::once(accent)
         .chain(
@@ -819,11 +827,13 @@ pub fn art_palette(bytes: &[u8]) -> Result<Vec<[u8; 3]>, String> {
         .collect())
 }
 
-/// Whether `rgb` shows a hue rather than a grey: saturated enough, and light
-/// enough that its hue shows.
+/// Whether `rgb` shows a hue rather than a neutral grey: bright enough and
+/// saturated enough that the tint is real rather than dark chroma noise.
 pub fn has_hue([r, g, b]: [u8; 3]) -> bool {
-    let (max, min) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
-    max >= 48.0 && (max - min) / max >= 0.2
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    max >= CHROMATIC_MIN_VALUE
+        && max.saturating_sub(min) >= CHROMATIC_MIN_CHROMA
+        && (max - min) as f32 / max as f32 >= CHROMATIC_MIN_SAT
 }
 
 /// Whether a palette can tell two colours apart: two hues far enough round
@@ -845,20 +855,54 @@ fn hue(rgb: [u8; 3]) -> f32 {
     egui::ecolor::Hsva::from_srgb(rgb).h
 }
 
-/// A cover's colours, heaviest first: its pixels in buckets of nearby
-/// colours, each weighed toward vivid mid-tones so black borders and white
-/// text lose, with the bucket's average colour.
+/// A cover's colours, heaviest first.
+///
+/// First checks how much of the image is genuinely chromatic. Monochrome
+/// covers (black, grey, white, plus minor compression noise or tiny labels)
+/// return purely neutral greyscale buckets (`r == g == b`) weighted by real
+/// pixel area so no colour cast can appear. Colourful covers use area-first
+/// weighting with only a gentle boost for real saturation, so small vivid
+/// dots never override the dominant background colour.
 fn art_buckets(decoded: &image::DynamicImage) -> Option<Vec<(u64, [u8; 3])>> {
     let small = decoded.thumbnail(48, 48).to_rgb8();
+    let total_pixels = (small.width() as u64) * (small.height() as u64);
+    if total_pixels == 0 {
+        return None;
+    }
+
+    let chromatic_pixels = small.pixels().filter(|pixel| has_hue(pixel.0)).count() as u64;
+    let is_monochrome = (chromatic_pixels as f32) < (total_pixels as f32) * CHROMATIC_COVER_SHARE;
+
+    if is_monochrome {
+        // Compute a single dominant neutral luminance weighted by real pixel area,
+        // snapping strictly to r == g == b so no colour noise survives.
+        let mut lum_sum: u64 = 0;
+        for pixel in small.pixels() {
+            let [r, g, b] = pixel.0;
+            let luma = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32)
+                .round()
+                .clamp(0.0, 255.0) as u64;
+            lum_sum += luma;
+        }
+        let avg = (lum_sum / total_pixels) as u8;
+        return Some(vec![(total_pixels * 100, [avg, avg, avg])]);
+    }
+
     let mut buckets: HashMap<(u8, u8, u8), (u64, [u64; 3])> = HashMap::new();
     for pixel in small.pixels() {
         let [r, g, b] = pixel.0;
         let (max, min) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
         let saturation = if max == 0.0 { 0.0 } else { (max - min) / max };
         let lightness = (max + min) / 510.0;
-        // Weight toward vivid mid-tones so black borders and white text lose.
-        let weight = (1.0 + saturation * 6.0) * (1.0 - (lightness - 0.5).abs() * 1.4).max(0.05);
-        let weight = (weight * 100.0) as u64;
+        // Area-first weighting: gentle preference for real mid-tone hues so
+        // thin white borders lose, without inflating tiny noise or specks.
+        let sat_boost = if has_hue([r, g, b]) {
+            1.0 + saturation * 1.2
+        } else {
+            1.0
+        };
+        let light_weight = (1.0 - (lightness - 0.5).abs() * 1.4).max(0.15);
+        let weight = (sat_boost * light_weight * 100.0) as u64;
         let key = (r >> 4, g >> 4, b >> 4);
         let bucket = buckets.entry(key).or_insert((0, [0, 0, 0]));
         bucket.0 += weight;
@@ -2367,6 +2411,71 @@ mod tests {
         let palette = art_palette(&cover_png(&image)).unwrap();
         assert_eq!(palette.len(), PALETTE_COLOURS, "{palette:?}");
         assert!(art_palette(b"not an image").is_err());
+    }
+
+    #[test]
+    fn monochrome_covers_stay_strictly_neutral_even_with_faint_noise() {
+        // Pure black ("Donda")
+        let black = image::RgbImage::from_pixel(48, 48, image::Rgb([0, 0, 0]));
+        let p = art_palette(&cover_png(&black)).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0][0], p[0][1]);
+        assert_eq!(p[0][1], p[0][2]);
+        assert!(!has_hue(p[0]));
+
+        // Black/grey with faint blue-green/blue compression noise ("The Black Album")
+        let noisy_black = image::RgbImage::from_fn(48, 48, |x, y| {
+            let v = if (x + y) % 5 == 0 { 38 } else { 10 };
+            image::Rgb(match (x % 3, y % 3) {
+                (0, 0) => [v, v + 8, v + 10], // subtle blue-green noise
+                (1, 0) => [v, v + 3, v + 9],  // subtle blue noise
+                _ => [v, v, v],
+            })
+        });
+        let p = art_palette(&cover_png(&noisy_black)).unwrap();
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(p[0][0], p[0][1], "must have zero tint: {p:?}");
+        assert_eq!(p[0][1], p[0][2], "must have zero tint: {p:?}");
+
+        // Pure grey cover
+        let grey = image::RgbImage::from_pixel(48, 48, image::Rgb([128, 128, 128]));
+        let p = art_palette(&cover_png(&grey)).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0][0], p[0][1]);
+        assert_eq!(p[0][1], p[0][2]);
+
+        // White cover with a tiny colourful badge (< 4%)
+        let white_with_dot = image::RgbImage::from_fn(48, 48, |x, y| {
+            if x < 8 && y < 8 {
+                image::Rgb([0, 180, 220])
+            } else {
+                image::Rgb([248, 248, 248])
+            }
+        });
+        let p = art_palette(&cover_png(&white_with_dot)).unwrap();
+        assert_eq!(p.len(), 1, "tiny dot must not tint white cover: {p:?}");
+        assert_eq!(p[0][0], p[0][1]);
+        assert_eq!(p[0][1], p[0][2]);
+    }
+
+    #[test]
+    fn small_colourful_speck_cannot_beat_dominant_cover_colour() {
+        let dominant = [180, 45, 35]; // warm red covering ~94%
+        let speck = [0, 220, 200]; // vivid cyan covering ~6%
+        let img = image::RgbImage::from_fn(48, 48, |x, y| {
+            if x < 12 && y < 12 {
+                image::Rgb(speck)
+            } else {
+                image::Rgb(dominant)
+            }
+        });
+        let p = art_palette(&cover_png(&img)).unwrap();
+        assert!(!p.is_empty());
+        let turn = (hue(p[0]) - hue(dominant)).abs();
+        assert!(
+            turn.min(1.0 - turn) < PALETTE_HUE_GAP,
+            "dominant red should lead, got {p:?}"
+        );
     }
 
     /// #813: Spotify's CDN sometimes serves a cover's bytes as WebP: the

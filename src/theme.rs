@@ -127,26 +127,61 @@ impl Palette {
         Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
     }
 
-    /// Derives one corner colour of the full-client cover gradient, blended
-    /// into `self.window` and clamped in relative luminance so Dark Mode stays
-    /// dark even for pure white/yellow covers and Light Mode stays bright and
-    /// legible for dark text.
+    /// True when `rgb` has no meaningful colour (black, grey, white, or very
+    /// faint noise) so gradients stay strictly neutral (`r == g == b`).
+    pub fn is_achromatic(rgb: [u8; 3]) -> bool {
+        let max = rgb[0].max(rgb[1]).max(rgb[2]);
+        let min = rgb[0].min(rgb[1]).min(rgb[2]);
+        let chroma = max - min;
+        let sat = if max == 0 {
+            0.0
+        } else {
+            chroma as f32 / max as f32
+        };
+        max < 40 || chroma < 20 || sat < 0.16
+    }
+
+    /// Derives one corner colour of the full-client cover gradient.
+    /// Never mixes `self.window` (which is blue-purple in Dark Mode): darker
+    /// corners fade toward pure neutral black in Dark Mode and pure neutral
+    /// white in Light Mode. Neutral covers always return `r == g == b`.
     pub fn gradient_stop_from_art(&self, rgb: [u8; 3], mix: f32) -> Color32 {
+        let amount = mix.clamp(0.0, 1.0);
+        if Self::is_achromatic(rgb) {
+            let luma =
+                (0.2126 * rgb[0] as f32 + 0.7152 * rgb[1] as f32 + 0.0722 * rgb[2] as f32) / 255.0;
+            let channel = if self.dark {
+                // Black -> subtle #0C..#18, grey -> #18..#26, white -> neutral dark grey #28..#38.
+                let base_v = 0.045 + luma.clamp(0.0, 1.0) * 0.10;
+                let corner_v = (base_v + 0.08 * amount).clamp(0.04, 0.24);
+                (corner_v * 255.0).round() as u8
+            } else {
+                // Neutral light greyscale in Light Mode (linear lum >= 0.70).
+                let base_v = 0.90 + luma.clamp(0.0, 1.0) * 0.06;
+                let corner_v = (base_v - 0.06 * amount).clamp(0.85, 0.97);
+                (corner_v * 255.0).round() as u8
+            };
+            return Color32::from_rgb(channel, channel, channel);
+        }
+
         let mut hsv = egui::ecolor::Hsva::from_srgb(rgb);
         if self.dark {
-            // Keep saturation tasteful and darken firmly before blending.
+            // Keep saturation tasteful and darken firmly before blending to neutral black.
             hsv.s = hsv.s.min(0.62);
-            hsv.v = hsv.v.clamp(0.18, 0.55);
+            hsv.v = hsv.v.clamp(0.18, 0.52);
         } else {
-            // Soft pastel tint in Light Mode.
+            // Soft pastel tint blended toward neutral white in Light Mode.
             hsv.s = hsv.s.min(0.45);
             hsv.v = hsv.v.clamp(0.84, 0.98);
         }
         let toned = Color32::from(hsv);
-        let base = egui::Rgba::from(self.window);
+        let neutral_base = if self.dark {
+            egui::Rgba::from_rgb(0.015, 0.015, 0.015)
+        } else {
+            egui::Rgba::from_rgb(0.97, 0.97, 0.97)
+        };
         let art = egui::Rgba::from(toned);
-        let amount = mix.clamp(0.0, 1.0);
-        let mut mixed = base * (1.0 - amount) + art * amount;
+        let mut mixed = neutral_base * (1.0 - amount) + art * amount;
         // Clamp final relative luminance for guaranteed text contrast.
         let lum = 0.2126 * mixed.r() + 0.7152 * mixed.g() + 0.0722 * mixed.b();
         if self.dark {
@@ -176,7 +211,8 @@ impl Palette {
     }
 
     /// Four-corner gradient `[top_left, top_right, bottom_right, bottom_left]`
-    /// for the entire client window.
+    /// for the entire client window. When no cover palette is given (no song or
+    /// gradient disabled), returns the solid theme base colour (`#14131F` dark).
     pub fn client_gradient(&self, art: Option<&[[u8; 3]]>) -> [Color32; 4] {
         let Some(colors) = art.filter(|c| !c.is_empty()) else {
             return [self.window; 4];
@@ -186,43 +222,44 @@ impl Palette {
         let c2 = colors.get(2).copied().unwrap_or(c1);
         if self.dark {
             [
-                self.gradient_stop_from_art(c0, 0.58),
-                self.gradient_stop_from_art(c1, 0.44),
-                self.gradient_stop_from_art(c2, 0.30),
-                self.gradient_stop_from_art(c0, 0.22),
+                self.gradient_stop_from_art(c0, 0.72),
+                self.gradient_stop_from_art(c1, 0.48),
+                self.gradient_stop_from_art(c2, 0.24),
+                self.gradient_stop_from_art(c0, 0.12),
             ]
         } else {
             [
-                self.gradient_stop_from_art(c0, 0.46),
-                self.gradient_stop_from_art(c1, 0.34),
-                self.gradient_stop_from_art(c2, 0.22),
-                self.gradient_stop_from_art(c0, 0.16),
+                self.gradient_stop_from_art(c0, 0.62),
+                self.gradient_stop_from_art(c1, 0.42),
+                self.gradient_stop_from_art(c2, 0.24),
+                self.gradient_stop_from_art(c0, 0.12),
             ]
         }
     }
 
-    /// Semi-transparent panel backing so the full-client cover gradient shows
-    /// smoothly behind sidebars and bars while keeping separation and contrast.
+    /// Semi-transparent neutral panel backing so the full-client cover gradient
+    /// shows through without letting the blue-purple `#1B1A29` panel bleed onto
+    /// neutral black/grey/white covers.
     pub fn panel_fill(&self, gradient_active: bool) -> Color32 {
         if !gradient_active {
             return self.panel;
         }
         if self.dark {
-            self.panel.gamma_multiply(0.42)
+            Color32::from_black_alpha(96)
         } else {
-            self.panel.gamma_multiply(0.56)
+            Color32::from_white_alpha(140)
         }
     }
 
-    /// Slightly stronger backing for the player bar so controls pop clearly.
+    /// Slightly stronger neutral backing for the player bar so controls pop clearly.
     pub fn player_bar_fill(&self, gradient_active: bool) -> Color32 {
         if !gradient_active {
             return self.panel;
         }
         if self.dark {
-            self.panel.gamma_multiply(0.56)
+            Color32::from_black_alpha(132)
         } else {
-            self.panel.gamma_multiply(0.72)
+            Color32::from_white_alpha(180)
         }
     }
 }
@@ -1927,6 +1964,7 @@ pub(crate) mod tests {
             [255, 240, 80],
             [255, 60, 120],
             [0, 0, 0],
+            [128, 128, 128],
         ] {
             for stop in dark.client_gradient(Some(&[cover])) {
                 assert!(
@@ -1943,6 +1981,49 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn black_grey_and_white_covers_stay_strictly_neutral_without_base_tint() {
+        let dark = Palette::dark();
+        let light = Palette::light();
+        for cover in [
+            [0, 0, 0],
+            [16, 16, 16],
+            [12, 18, 22], // faint blue-green tint
+            [128, 128, 128],
+            [255, 255, 255],
+        ] {
+            for stop in dark.client_gradient(Some(&[cover])) {
+                assert_eq!(stop.r(), stop.g(), "dark stop not neutral for {cover:?}: {stop:?}");
+                assert_eq!(stop.g(), stop.b(), "dark stop not neutral for {cover:?}: {stop:?}");
+            }
+            for stop in light.client_gradient(Some(&[cover])) {
+                assert_eq!(stop.r(), stop.g(), "light stop not neutral for {cover:?}: {stop:?}");
+                assert_eq!(stop.g(), stop.b(), "light stop not neutral for {cover:?}: {stop:?}");
+            }
+        }
+        // Panel overlays when gradient is active must also be neutral.
+        let panel_dark = dark.panel_fill(true);
+        assert_eq!(panel_dark.r(), panel_dark.g());
+        assert_eq!(panel_dark.g(), panel_dark.b());
+        let bar_dark = dark.player_bar_fill(true);
+        assert_eq!(bar_dark.r(), bar_dark.g());
+        assert_eq!(bar_dark.g(), bar_dark.b());
+    }
+
+    #[test]
+    fn colourful_cover_keeps_its_own_hue_without_blue_purple_bleed() {
+        let dark = Palette::dark();
+        let red = [220, 40, 30];
+        let stops = dark.client_gradient(Some(&[red]));
+        for stop in stops {
+            assert!(
+                stop.r() > stop.b(),
+                "red cover must stay warm, not shift blue-purple: {stop:?}"
+            );
+        }
+        assert_ne!(stops[0], stops[2], "gradient must vary smoothly across corners");
     }
 
     #[test]
