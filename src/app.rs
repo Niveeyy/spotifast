@@ -959,6 +959,13 @@ pub struct App {
     )>,
     /// Audio files in the local files folder that could not be matched to a URI.
     pub local_files_unreadable: std::sync::Arc<Vec<(std::path::PathBuf, String)>>,
+    /// Tag-grouped local albums and artist index (read-only).
+    pub local_index: std::sync::Arc<crate::local_player::LocalLibraryIndex>,
+    /// Verified exact-name Spotify artist IDs for local file artists.
+    /// `Some(Some(id))` = exact match, `Some(None)` = no exact match found.
+    pub local_artist_ids: HashMap<String, Option<String>>,
+    /// Local artist lookups currently in flight to prevent duplicate requests.
+    pub local_artist_pending: std::collections::HashSet<String>,
     /// Active hybrid Soloist + local file playlist state.
     hybrid_playlist: Option<HybridPlaylist>,
     /// Standalone local player state when a local file is active alongside Soloist.
@@ -1676,6 +1683,9 @@ impl App {
             played_row: None,
             local_files: None,
             local_files_unreadable: std::sync::Arc::default(),
+            local_index: std::sync::Arc::default(),
+            local_artist_ids: HashMap::new(),
+            local_artist_pending: std::collections::HashSet::new(),
             hybrid_playlist: None,
             hybrid_local: HybridLocalState {
                 volume_percent: initial_volume_percent,
@@ -3278,11 +3288,23 @@ impl App {
                     folder,
                     uris,
                     unreadable,
+                    index,
                 } => {
                     // A scan of a folder since replaced says nothing now.
                     if self.settings.local_files_folder().as_ref() == Some(&folder) {
                         self.local_files = Some((folder, uris));
                         self.local_files_unreadable = unreadable;
+                        self.local_index = index;
+                        // Refresh any open local album page so re-scans take effect immediately.
+                        let local_ids: Vec<String> = self
+                            .album_pages
+                            .keys()
+                            .filter(|id| id.starts_with(crate::local_player::LOCAL_ALBUM_ID_PREFIX))
+                            .cloned()
+                            .collect();
+                        for id in local_ids {
+                            self.populate_local_album_page(&id);
+                        }
                     }
                 }
                 Event::LocalFile(event) => self.on_local_file_event(event),
@@ -7118,6 +7140,10 @@ impl App {
                 }
             }
             Page::Album(id) => {
+                if id.starts_with(crate::local_player::LOCAL_ALBUM_ID_PREFIX) {
+                    self.populate_local_album_page(&id);
+                    return;
+                }
                 // A countdown read before the release still greys out the
                 // songs once they are out. Read the album as it is now (#1494).
                 let now = jiff::Timestamp::now().as_second();
@@ -10229,6 +10255,18 @@ impl App {
                     self.search.playlists_pending = split;
                 }
             }
+            ApiResponse::ResolveLocalArtist {
+                name,
+                open_after,
+                artist_id,
+            } => {
+                let needle = name.trim().to_lowercase();
+                self.local_artist_pending.remove(&needle);
+                self.local_artist_ids.insert(needle, artist_id.clone());
+                if open_after && let Some(id) = artist_id {
+                    self.open(Page::Artist(id));
+                }
+            }
             ApiResponse::PlaySearch {
                 query,
                 serial,
@@ -13029,6 +13067,7 @@ impl App {
             .map(|folder| folder.to_string_lossy().into_owned());
         self.local_files = None;
         self.local_files_unreadable = std::sync::Arc::default();
+        self.local_index = std::sync::Arc::default();
         if let Some(folder) = folder {
             self.backend.send(Command::ScanLocalFiles(folder));
         }
@@ -13082,6 +13121,16 @@ impl App {
             return track.clone();
         }
         if uri.starts_with(LOCAL_URI_PREFIX) {
+            let key = local_file_key(uri);
+            if let Some(meta) = self.local_index.uri_to_meta.get(&key) {
+                let album = self
+                    .local_index
+                    .uri_to_album
+                    .get(&key)
+                    .and_then(|id| self.local_index.albums.get(id))
+                    .map(|a| a.to_model_album(&|name| self.local_artist_id(name)));
+                return meta.to_model_track(album.as_ref(), &|name| self.local_artist_id(name));
+            }
             for page in self.playlist_pages.values() {
                 for row in &page.items.items {
                     if let Some(PlayableItem::Track(track)) = row.playable()
@@ -13170,6 +13219,26 @@ impl App {
         let Some(context_uri) = request.context_uri.as_deref() else {
             return false;
         };
+        if let Some(album_id) =
+            context_uri.strip_prefix(crate::local_player::LOCAL_ALBUM_URI_PREFIX)
+        {
+            let local_id = format!("{}{album_id}", crate::local_player::LOCAL_ALBUM_ID_PREFIX);
+            let Some(album) = self.local_index.albums.get(&local_id) else {
+                return false;
+            };
+            let uris: Vec<String> = album.tracks.iter().map(|t| t.uri.clone()).collect();
+            let start = request
+                .offset_position
+                .map(|p| p as usize)
+                .or_else(|| {
+                    request
+                        .offset_uri
+                        .as_deref()
+                        .and_then(|u| uris.iter().position(|x| x == u))
+                })
+                .unwrap_or(0);
+            return self.try_start_hybrid_uris(context_uri.to_string(), &uris, start, shuffle);
+        }
         let Some(playlist_id) = context_uri.strip_prefix("spotify:playlist:") else {
             return false;
         };
@@ -13750,6 +13819,151 @@ impl App {
                     .is_some_and(|(_, uris)| uris.contains_key(&local_file_key(uri))))
     }
 
+    /// Local grouped album ID for a `spotify:local:` track URI, if it has an album tag.
+    pub fn local_album_id(&self, uri: &str) -> Option<String> {
+        if !uri.starts_with(LOCAL_URI_PREFIX) {
+            return None;
+        }
+        self.local_index
+            .uri_to_album
+            .get(&local_file_key(uri))
+            .cloned()
+    }
+
+    /// Looks up an exact case-insensitive Spotify artist ID in memory caches first,
+    /// then in verified `local_artist_ids`.
+    pub fn local_artist_id(&self, name: &str) -> Option<String> {
+        let needle = name.trim().to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        if let Some(cached) = self.local_artist_ids.get(&needle) {
+            return cached.clone();
+        }
+        self.exact_known_artist_id(&needle)
+    }
+
+    /// Whether an artist name was already checked against Spotify and had no exact match.
+    pub fn local_artist_missing(&self, name: &str) -> bool {
+        let needle = name.trim().to_lowercase();
+        matches!(self.local_artist_ids.get(&needle), Some(None))
+    }
+
+    fn exact_known_artist_id(&self, needle_lower: &str) -> Option<String> {
+        let matches = |artist: &Artist| artist.name.trim().to_lowercase() == needle_lower;
+        self.library
+            .artists
+            .items
+            .iter()
+            .find(|a| matches(a))
+            .or_else(|| {
+                self.search
+                    .results
+                    .get()
+                    .and_then(|r| r.artists.as_ref())
+                    .and_then(|p| p.items.iter().find(|a| matches(a)))
+            })
+            .or_else(|| {
+                self.home
+                    .top_artists
+                    .get()
+                    .and_then(|list| list.iter().find(|a| matches(a)))
+            })
+            .or_else(|| {
+                self.artist_pages.values().find_map(|page| {
+                    page.artist
+                        .get()
+                        .filter(|a| matches(a))
+                        .or_else(|| {
+                            page.related
+                                .get()
+                                .and_then(|list| list.iter().find(|a| matches(a)))
+                        })
+                })
+            })
+            .map(|a| a.id.clone())
+    }
+
+    /// Triggers a single deduplicated background lookup for an exact Spotify artist match.
+    pub fn request_local_artist_lookup(&mut self, name: &str, open_after: bool) {
+        let trimmed = name.trim();
+        let needle = trimmed.to_lowercase();
+        if needle.is_empty() {
+            return;
+        }
+        if let Some(id) = self.local_artist_id(trimmed) {
+            if open_after {
+                self.open(Page::Artist(id));
+            }
+            return;
+        }
+        if self.local_artist_ids.contains_key(&needle) || !self.network_reachable {
+            return;
+        }
+        if self.local_artist_pending.insert(needle) {
+            self.backend.api(ApiRequest::ResolveLocalArtist {
+                name: trimmed.to_string(),
+                open_after,
+            });
+        }
+    }
+
+    /// Populates `self.album_pages` directly from the local album index (no API call).
+    pub fn populate_local_album_page(&mut self, id: &str) {
+        let Some(local_album) = self.local_index.albums.get(id).cloned() else {
+            return;
+        };
+        let resolve = |name: &str| self.local_artist_id(name);
+        let model_album = local_album.to_model_album(&resolve);
+        let tracks: Vec<Track> = local_album
+            .tracks
+            .iter()
+            .map(|t| t.to_model_track(Some(&model_album), &resolve))
+            .collect();
+        let total = tracks.len() as u32;
+        self.load_generation = self.load_generation.wrapping_add(1);
+        self.album_pages.insert(
+            id.to_string(),
+            AlbumPage {
+                generation: self.load_generation,
+                album: Loadable::Loaded(model_album),
+                tracks: PagedList {
+                    items: tracks,
+                    total: Some(total),
+                    loaded_once: true,
+                    revision: 1,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+    }
+
+    /// Local albums associated with an artist name (including album artists and featured tracks).
+    pub fn local_albums_for_artist(
+        &self,
+        artist_name: &str,
+    ) -> Vec<crate::local_player::LocalAlbum> {
+        let key = artist_name.trim().to_lowercase();
+        let Some(ids) = self.local_index.artist_albums.get(&key) else {
+            return Vec::new();
+        };
+        ids.iter()
+            .filter_map(|id| self.local_index.albums.get(id).cloned())
+            .collect()
+    }
+
+    /// Local tracks without an album tag associated with an artist name.
+    pub fn local_singles_for_artist(&self, artist_name: &str) -> Vec<Track> {
+        let key = artist_name.trim().to_lowercase();
+        let Some(list) = self.local_index.artist_singles.get(&key) else {
+            return Vec::new();
+        };
+        list.iter()
+            .map(|t| t.to_model_track(None, &|name| self.local_artist_id(name)))
+            .collect()
+    }
+
     /// The file in the local files folder that `uri` plays from.
     pub fn local_file(&self, uri: &str) -> Option<&std::path::Path> {
         if !uri.starts_with(LOCAL_URI_PREFIX) {
@@ -14284,6 +14498,7 @@ impl App {
         }
         match action {
             Action::Open(page) => self.open(page),
+            Action::OpenLocalArtist(name) => self.request_local_artist_lookup(&name, true),
             Action::OpenSongRadio { uri, track } => self.open_song_radio(&uri, &track),
             Action::PrepareTint(url) => {
                 if self.settings.accent_from_art {
@@ -34995,12 +35210,14 @@ mod tests {
             folder: "/elsewhere".into(),
             uris: Arc::clone(&uris),
             unreadable: Arc::default(),
+            index: Arc::default(),
         }]);
         assert!(app.local_files.is_none());
         app.handle_backend_events(vec![Event::LocalFiles {
             folder,
             uris,
             unreadable: Arc::default(),
+            index: Arc::default(),
         }]);
         assert!(app.row_playable(&held));
         // The player matches the parts as the file's tags spell them.

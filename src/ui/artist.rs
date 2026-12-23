@@ -259,6 +259,97 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             }
             ui.add_space(20.0);
 
+            // Local albums & singles matching this artist name.
+            let local_albums = app.local_albums_for_artist(&artist.name);
+            if !local_albums.is_empty() {
+                theme::section_title(ui, &palette, &gettext(locale, "Local albums"));
+                ui.add_space(8.0);
+                widgets::grid(ui, |ui| {
+                    for local_album in &local_albums {
+                        let count_label = ngettext(
+                            locale,
+                            "{n} song",
+                            "{n} songs",
+                            local_album.tracks.len() as u32,
+                        )
+                        .replace("{n}", &local_album.tracks.len().to_string());
+                        let subtitle = match &local_album.year {
+                            Some(year) => format!("{year} • {count_label}"),
+                            None => count_label,
+                        };
+                        let context_here = app.playing_context_uri().as_deref()
+                            == Some(local_album.uri.as_str());
+                        let playing_here = context_here && app.believed_playing();
+                        let card = widgets::card(
+                            ui,
+                            app,
+                            local_album.art_url.as_deref(),
+                            &local_album.name,
+                            &subtitle,
+                            widgets::CardCover::square(playing_here),
+                        );
+                        if card.play {
+                            if context_here {
+                                app.actions.push(Action::TogglePlay);
+                            } else {
+                                app.actions.push(Action::PlayContext {
+                                    uri: local_album.uri.clone(),
+                                    offset_uri: None,
+                                    offset_index: None,
+                                });
+                            }
+                        }
+                        if card.clicked {
+                            app.actions
+                                .push(Action::Open(Page::Album(local_album.id.clone())));
+                        }
+                    }
+                });
+                ui.add_space(20.0);
+            }
+
+            let local_singles = app.local_singles_for_artist(&artist.name);
+            if !local_singles.is_empty() {
+                theme::section_title(ui, &palette, &gettext(locale, "Local songs"));
+                ui.add_space(4.0);
+                let uris: Arc<[String]> = local_singles
+                    .iter()
+                    .map(|track| track.uri.clone())
+                    .collect::<Vec<_>>()
+                    .into();
+                let context = RowContext::Uris(Arc::clone(&uris));
+                let items: Vec<PlayableItem> = local_singles
+                    .into_iter()
+                    .map(PlayableItem::Track)
+                    .collect();
+                for (index, item) in items.iter().enumerate() {
+                    widgets::track_row(
+                        ui,
+                        app,
+                        TrackRow {
+                            index,
+                            number: Some(index + 1),
+                            item,
+                            context: &context,
+                            show_cover: !app.settings.tracklist_compact,
+                            show_album: false,
+                            added_at: None,
+                            added_by: None,
+                            show_added_by: false,
+                            show_plays: false,
+                            compact: false,
+                            thin: app.settings.tracklist_compact,
+                            shift: 0.0,
+                            picked: false,
+                            picked_songs: &[],
+                            picked_positions: &[],
+                            position: None,
+                        },
+                    );
+                }
+                ui.add_space(20.0);
+            }
+
             // Related.
             if let Loadable::Loaded(related) = &page.related
                 && !related.is_empty()

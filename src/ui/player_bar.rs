@@ -542,15 +542,39 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     let title_response = theme::link(&mut text_ui, &now.title, theme::medium(14.0), palette.text)
         .interact(drag_sense);
     if title_response.clicked() {
-        if let Some(id) = &now.album_id {
-            app.actions.push(Action::Open(Page::Album(id.clone())));
+        if let Some(id) = now
+            .album_id
+            .clone()
+            .filter(|id| !id.is_empty())
+            .or_else(|| app.local_album_id(&now.uri))
+        {
+            app.actions.push(Action::Open(Page::Album(id)));
         } else if let Some(id) = &now.show_id {
             app.actions.push(Action::Open(Page::Show(id.clone())));
         }
     }
     let mut responses = vec![cover_response, title_response];
+    let is_local_track = now.uri.starts_with("spotify:local:");
+    let display_artists: Vec<crate::api::models::ArtistRef> = if is_local_track {
+        let raw = now
+            .artists
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        crate::local_player::split_artists(&raw)
+            .into_iter()
+            .map(|name| crate::api::models::ArtistRef {
+                id: app.local_artist_id(&name),
+                name,
+                uri: None,
+            })
+            .collect()
+    } else {
+        now.artists.clone()
+    };
     text_ui.horizontal_top(|ui| {
-        if now.artists.is_empty() {
+        if display_artists.is_empty() {
             let response = theme::link(ui, &now.subtitle, theme::regular(12.0), palette.secondary)
                 .interact(drag_sense);
             if response.clicked()
@@ -559,23 +583,27 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 app.actions.push(Action::Open(Page::Show(id.clone())));
             }
             responses.push(response);
-        } else if now.artists.len() == 1 {
-            let artist = &now.artists[0];
-            let response = if artist.id.is_some() {
+        } else if display_artists.len() == 1 {
+            let artist = &display_artists[0];
+            let missing_local = is_local_track && app.local_artist_missing(&artist.name);
+            let clickable = artist.id.is_some() || (is_local_track && !missing_local);
+            let response = if clickable {
                 theme::link(ui, &artist.name, theme::regular(12.0), palette.secondary)
             } else {
                 theme::text(ui, &artist.name, theme::regular(12.0), palette.secondary)
             }
             .interact(drag_sense);
-            if response.clicked()
-                && let Some(id) = &artist.id
-            {
-                app.actions.push(Action::Open(Page::Artist(id.clone())));
+            if response.clicked() {
+                if let Some(id) = &artist.id {
+                    app.actions.push(Action::Open(Page::Artist(id.clone())));
+                } else if is_local_track && !missing_local {
+                    app.actions
+                        .push(Action::OpenLocalArtist(artist.name.clone()));
+                }
             }
             responses.push(response);
         } else {
-            let joined: String = now
-                .artists
+            let joined: String = display_artists
                 .iter()
                 .map(|a| a.name.as_str())
                 .collect::<Vec<_>>()
@@ -590,36 +618,47 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             .x;
             if joined_width <= text_width {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                for (index, artist) in now.artists.iter().enumerate() {
+                for (index, artist) in display_artists.iter().enumerate() {
                     if index > 0 {
                         theme::text(ui, ", ", theme::regular(12.0), palette.secondary);
                     }
-                    let response = if artist.id.is_some() {
+                    let missing_local = is_local_track && app.local_artist_missing(&artist.name);
+                    let clickable = artist.id.is_some() || (is_local_track && !missing_local);
+                    let response = if clickable {
                         theme::link(ui, &artist.name, theme::regular(12.0), palette.secondary)
                     } else {
                         theme::text(ui, &artist.name, theme::regular(12.0), palette.secondary)
                     }
                     .interact(drag_sense);
-                    if response.clicked()
-                        && let Some(id) = &artist.id
-                    {
-                        app.actions.push(Action::Open(Page::Artist(id.clone())));
+                    if response.clicked() {
+                        if let Some(id) = &artist.id {
+                            app.actions.push(Action::Open(Page::Artist(id.clone())));
+                        } else if is_local_track && !missing_local {
+                            app.actions
+                                .push(Action::OpenLocalArtist(artist.name.clone()));
+                        }
                     }
                     responses.push(response);
                 }
             } else {
-                let first_id = now.artists.iter().find_map(|a| a.id.as_ref());
-                let response = if first_id.is_some() {
+                let first_id = display_artists.iter().find_map(|a| a.id.as_ref());
+                let first_local = is_local_track
+                    .then(|| display_artists.iter().find(|a| !app.local_artist_missing(&a.name)))
+                    .flatten();
+                let response = if first_id.is_some() || first_local.is_some() {
                     theme::link(ui, &joined, theme::regular(12.0), palette.secondary)
                 } else {
                     theme::text(ui, &joined, theme::regular(12.0), palette.secondary)
                 }
                 .interact(drag_sense)
                 .on_hover_text(&joined);
-                if response.clicked()
-                    && let Some(id) = first_id
-                {
-                    app.actions.push(Action::Open(Page::Artist(id.clone())));
+                if response.clicked() {
+                    if let Some(id) = first_id {
+                        app.actions.push(Action::Open(Page::Artist(id.clone())));
+                    } else if let Some(artist) = first_local {
+                        app.actions
+                            .push(Action::OpenLocalArtist(artist.name.clone()));
+                    }
                 }
                 responses.push(response);
             }

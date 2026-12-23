@@ -1301,8 +1301,12 @@ fn item_menu_at(
                     }
                 });
             }
-            if let Some(album) = &track.album
-                && !album.id.is_empty()
+            if let Some(album_id) = track
+                .album
+                .as_ref()
+                .map(|a| a.id.clone())
+                .filter(|id| !id.is_empty())
+                .or_else(|| app.local_album_id(&track.uri))
                 && menu_item(
                     ui,
                     &palette,
@@ -1310,8 +1314,7 @@ fn item_menu_at(
                     &gettext(locale, "Go to album"),
                 )
             {
-                app.actions
-                    .push(Action::Open(Page::Album(album.id.clone())));
+                app.actions.push(Action::Open(Page::Album(album_id)));
             }
         }
         PlayableItem::Episode(episode) => {
@@ -2250,13 +2253,38 @@ pub(crate) fn title_cell(
                 if track.explicit {
                     explicit_badge(&mut line, &palette);
                 }
-                artist_links(
-                    &mut line,
-                    app,
-                    &track.artists,
-                    theme::regular(12.5),
-                    subtitle_color,
-                );
+                if track.is_local || track.uri.starts_with("spotify:local:") {
+                    let raw = track
+                        .artists
+                        .iter()
+                        .map(|a| a.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let names = crate::local_player::split_artists(&raw);
+                    let resolved: Vec<ArtistRef> = names
+                        .into_iter()
+                        .map(|name| ArtistRef {
+                            id: app.local_artist_id(&name),
+                            name,
+                            uri: None,
+                        })
+                        .collect();
+                    local_artist_links(
+                        &mut line,
+                        app,
+                        &resolved,
+                        theme::regular(12.5),
+                        subtitle_color,
+                    );
+                } else {
+                    artist_links(
+                        &mut line,
+                        app,
+                        &track.artists,
+                        theme::regular(12.5),
+                        subtitle_color,
+                    );
+                }
                 if let Some(added) = added {
                     inline_added(&mut line, &palette, locale, added);
                 }
@@ -2300,6 +2328,38 @@ pub(crate) fn album_cell(
     ui.set_clip_rect(clip);
 }
 
+/// Draw local track artist names: clickable link to an exact Spotify artist match,
+/// or on-demand exact lookup when unchecked; plain text if verified missing.
+fn local_artist_links(
+    ui: &mut (impl Flow + ?Sized),
+    app: &mut App,
+    artists: &[ArtistRef],
+    font: egui::FontId,
+    color: Color32,
+) {
+    let spacing = ui.spacing_x();
+    ui.set_spacing_x(0.0);
+    for (index, artist) in artists.iter().enumerate() {
+        if index > 0 {
+            ui.text(", ", font.clone(), color);
+        }
+        if index + 1 == artists.len() {
+            ui.set_spacing_x(spacing);
+        }
+        if let Some(id) = &artist.id {
+            if ui.link(&artist.name, font.clone(), color).clicked() {
+                app.actions.push(Action::Open(Page::Artist(id.clone())));
+            }
+        } else if app.local_artist_missing(&artist.name) {
+            ui.text(&artist.name, font.clone(), color);
+        } else if ui.link(&artist.name, font.clone(), color).clicked() {
+            app.actions
+                .push(Action::OpenLocalArtist(artist.name.clone()));
+        }
+    }
+    ui.set_spacing_x(spacing);
+}
+
 /// The link to the song's album, where `ui` puts it.
 fn album_link(ui: &mut impl Flow, app: &mut App, row: &TrackRow<'_>, look: &RowLook) {
     let PlayableItem::Track(track) = row.item else {
@@ -2314,10 +2374,17 @@ fn album_link(ui: &mut impl Flow, app: &mut App, row: &TrackRow<'_>, look: &RowL
     } else {
         palette.secondary
     };
-    let response = ui.link(&album.name, theme::regular(13.0), subtitle_color);
-    if response.clicked() && !album.id.is_empty() {
-        app.actions
-            .push(Action::Open(Page::Album(album.id.clone())));
+    let target_id = if !album.id.is_empty() {
+        Some(album.id.clone())
+    } else {
+        app.local_album_id(&track.uri)
+    };
+    if let Some(id) = target_id {
+        if ui.link(&album.name, theme::regular(13.0), subtitle_color).clicked() {
+            app.actions.push(Action::Open(Page::Album(id)));
+        }
+    } else {
+        ui.text(&album.name, theme::regular(13.0), subtitle_color);
     }
 }
 

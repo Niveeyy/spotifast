@@ -348,6 +348,11 @@ pub enum ApiRequest {
         query: String,
         serial: u64,
     },
+    /// Look up an artist on Spotify strictly by exact name match (for local files).
+    ResolveLocalArtist {
+        name: String,
+        open_after: bool,
+    },
     Artist {
         id: String,
     },
@@ -616,6 +621,12 @@ pub enum ApiResponse {
         query: String,
         serial: u64,
         result: ApiResult<Option<String>>,
+    },
+    /// Exact-name Spotify artist lookup result for a local file artist.
+    ResolveLocalArtist {
+        name: String,
+        open_after: bool,
+        artist_id: Option<String>,
     },
     Artist {
         id: String,
@@ -1067,6 +1078,7 @@ pub enum Event {
         folder: std::path::PathBuf,
         uris: Arc<std::collections::HashMap<String, std::path::PathBuf>>,
         unreadable: Arc<Vec<(std::path::PathBuf, String)>>,
+        index: Arc<crate::local_player::LocalLibraryIndex>,
     },
     /// State, progress, end-of-track, or error from the standalone local player.
     LocalFile(crate::local_player::LocalEvent),
@@ -2507,6 +2519,7 @@ impl Worker {
                             folder,
                             uris: Arc::new(scan.uris),
                             unreadable: Arc::new(scan.unreadable),
+                            index: Arc::new(scan.index),
                         });
                         waker.wake();
                     });
@@ -5481,7 +5494,9 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
         {
             Operation::PlaylistSearch
         }
-        ApiRequest::PlaySearch { .. } | ApiRequest::SearchMore { .. } => Operation::CatalogSearch,
+        ApiRequest::PlaySearch { .. }
+        | ApiRequest::SearchMore { .. }
+        | ApiRequest::ResolveLocalArtist { .. } => Operation::CatalogSearch,
         ApiRequest::Playlist { id, .. } => Operation::PlaylistMetadata(api.playlist_access(id)),
         ApiRequest::PlaylistItems { id, .. }
         | ApiRequest::PlaylistSample { id, .. }
@@ -6218,6 +6233,23 @@ async fn handle(
             query,
             serial,
         },
+        ApiRequest::ResolveLocalArtist { name, open_after } => {
+            let needle = name.trim().to_lowercase();
+            let artist_id = match routed!(search(&name, &["artist"])) {
+                Ok(results) => results.artists.and_then(|page| {
+                    page.items
+                        .into_iter()
+                        .find(|artist| artist.name.trim().to_lowercase() == needle)
+                        .map(|artist| artist.id)
+                }),
+                Err(_) => None,
+            };
+            ApiResponse::ResolveLocalArtist {
+                name,
+                open_after,
+                artist_id,
+            }
+        }
         ApiRequest::PlaySearch {
             kind,
             query,

@@ -48,6 +48,674 @@ pub struct ScanResult {
     pub uris: HashMap<String, PathBuf>,
     /// Audio files inside the folder that could not be matched to a Spotify URI.
     pub unreadable: Vec<(PathBuf, String)>,
+    /// Tag-grouped local albums and artist index (read-only).
+    pub index: LocalLibraryIndex,
+}
+
+/// ID prefix for locally grouped albums (never collides with Spotify album IDs).
+pub const LOCAL_ALBUM_ID_PREFIX: &str = "local-album:";
+/// Context URI prefix for locally grouped albums.
+pub const LOCAL_ALBUM_URI_PREFIX: &str = "spotifast-local-album:";
+
+/// Known artist names containing commas or ampersands that must never be split.
+const PROTECTED_ARTIST_NAMES: &[&str] = &[
+    "Tyler, The Creator",
+    "Earth, Wind & Fire",
+    "Crosby, Stills, Nash & Young",
+    "Crosby, Stills & Nash",
+    "Emerson, Lake & Palmer",
+    "Blood, Sweat & Tears",
+    "Peter, Paul and Mary",
+    "Florence + The Machine",
+    "Simon & Garfunkel",
+    "Hall & Oates",
+    "Daryl Hall & John Oates",
+    "Brooks & Dunn",
+    "Tegan & Sara",
+    "Mumford & Sons",
+    "Sly & The Family Stone",
+    "Tom Petty & The Heartbreakers",
+    "Bob Marley & The Wailers",
+    "Hootie & The Blowfish",
+    "Huey Lewis & The News",
+    "Gladys Knight & The Pips",
+    "Sam & Dave",
+    "Ike & Tina Turner",
+    "Sonny & Cher",
+    "Salt-N-Pepa",
+    "Above & Beyond",
+    "Chase & Status",
+    "Rae & Christian",
+    "Belle & Sebastian",
+    "Iron & Wine",
+    "She & Him",
+    "Catfish & The Bottlemen",
+    "Of Monsters & Men",
+    "Marcus & Martinus",
+    "Brooks & Dunn",
+    "Kool & The Gang",
+    "Echo & The Bunnymen",
+    "Prince & The Revolution",
+    "Run, D.M.C.",
+    "Portugal. The Man",
+];
+
+/// Splits a multi-artist tag string (e.g. `"Kanye West, Jay-Z"`,
+/// `"Track Artist feat. Guest"`, `"A & B"`, `"A x B"`) while keeping names
+/// that contain commas or ampersands intact (e.g. `"Tyler, The Creator"`).
+pub fn split_artists(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    // Protect known names containing separators with private sentinels.
+    let mut work = trimmed.to_string();
+    let mut protected: Vec<String> = Vec::new();
+    for &name in PROTECTED_ARTIST_NAMES {
+        let lower_work = work.to_lowercase();
+        let lower_name = name.to_lowercase();
+        let mut out = String::with_capacity(work.len());
+        let mut cursor = 0;
+        let mut replaced = false;
+        while let Some(rel) = lower_work[cursor..].find(&lower_name) {
+            let start = cursor + rel;
+            let end = start + lower_name.len();
+            let before_ok = start == 0
+                || !work[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric());
+            let after_ok = end == work.len()
+                || !work[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric());
+            if before_ok && after_ok {
+                out.push_str(&work[cursor..start]);
+                let idx = protected.len();
+                protected.push(work[start..end].to_string());
+                out.push_str(&format!("\u{0001}{idx}\u{0002}"));
+                cursor = end;
+                replaced = true;
+            } else {
+                let next = start + work[start..].chars().next().map_or(1, char::len_utf8);
+                out.push_str(&work[cursor..next]);
+                cursor = next;
+            }
+        }
+        if replaced {
+            out.push_str(&work[cursor..]);
+            work = out;
+        }
+    }
+
+    // Normalize common separator forms into NUL delimiter.
+    let mut normalized = work;
+    for needle in [
+        "(feat.",
+        "(feat ",
+        "(ft.",
+        "(ft ",
+        "(featuring ",
+        "[feat.",
+        "[feat ",
+        "[ft.",
+        "[ft ",
+        "[featuring ",
+    ] {
+        loop {
+            let lower = normalized.to_lowercase();
+            let Some(pos) = lower.find(needle) else {
+                break;
+            };
+            let close = if needle.starts_with('(') { ')' } else { ']' };
+            if let Some(end_rel) = normalized[pos..].find(close) {
+                let inner = normalized[pos + needle.len()..pos + end_rel].to_string();
+                let before = normalized[..pos].to_string();
+                let after = normalized[pos + end_rel + 1..].to_string();
+                normalized = format!("{before}\0{inner}\0{after}");
+            } else {
+                break;
+            }
+        }
+    }
+
+    for sep in [
+        " feat. ",
+        " feat ",
+        " ft. ",
+        " ft ",
+        " featuring ",
+        " with ",
+        " / ",
+        " x ",
+        " X ",
+    ] {
+        loop {
+            let lower = normalized.to_lowercase();
+            let needle = sep.to_lowercase();
+            let Some(pos) = lower.find(&needle) else {
+                break;
+            };
+            normalized.replace_range(pos..pos + needle.len(), "\0");
+        }
+    }
+
+    // Split on " & " unless it introduces "The ..." (e.g. "X & The Band").
+    {
+        let mut cursor = 0;
+        while let Some(rel) = normalized[cursor..].find(" & ") {
+            let pos = cursor + rel;
+            let after = &normalized[pos + 3..];
+            if after.to_lowercase().starts_with("the ") {
+                cursor = pos + 3;
+            } else {
+                normalized.replace_range(pos..pos + 3, "\0");
+                cursor = pos + 1;
+            }
+        }
+    }
+
+    for ch in [',', ';'] {
+        normalized = normalized.replace(ch, "\0");
+    }
+
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for part in normalized.split('\0') {
+        let mut item = part.trim();
+        item = item.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']'));
+        item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let mut restored = item.to_string();
+        for (idx, original) in protected.iter().enumerate() {
+            let token = format!("\u{0001}{idx}\u{0002}");
+            if restored.contains(&token) {
+                restored = restored.replace(&token, original);
+            }
+        }
+        let restored = restored.trim().to_string();
+        if restored.is_empty() {
+            continue;
+        }
+        let key = restored.to_lowercase();
+        if seen.insert(key) {
+            result.push(restored);
+        }
+    }
+    result
+}
+
+/// Tag metadata read strictly read-only from one local audio file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalTrackMeta {
+    pub uri: String,
+    pub uri_key: String,
+    pub path: PathBuf,
+    pub title: String,
+    pub artist_raw: String,
+    pub artists: Vec<String>,
+    pub album_artist: Option<String>,
+    pub album: Option<String>,
+    pub disc_number: Option<u32>,
+    pub track_number: Option<u32>,
+    pub year: Option<String>,
+    pub duration_ms: u32,
+    pub art_url: String,
+}
+
+impl LocalTrackMeta {
+    pub fn to_model_track(
+        &self,
+        album: Option<&crate::api::models::Album>,
+        resolve_artist_id: &impl Fn(&str) -> Option<String>,
+    ) -> crate::api::models::Track {
+        let artists = if self.artists.is_empty() {
+            Vec::new()
+        } else {
+            self.artists
+                .iter()
+                .map(|name| {
+                    let id = resolve_artist_id(name);
+                    crate::api::models::ArtistRef {
+                        uri: id.as_ref().map(|id| format!("spotify:artist:{id}")),
+                        id,
+                        name: name.clone(),
+                    }
+                })
+                .collect()
+        };
+        crate::api::models::Track {
+            id: None,
+            name: self.title.clone(),
+            uri: self.uri.clone(),
+            duration_ms: self.duration_ms,
+            explicit: false,
+            track_number: self.track_number,
+            disc_number: self.disc_number,
+            artists,
+            album: album.cloned(),
+            is_playable: Some(true),
+            is_local: true,
+            ..Default::default()
+        }
+    }
+}
+
+/// A local album grouped from files sharing `(album, album_artist_or_artist)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalAlbum {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub album_artist: String,
+    pub artists: Vec<String>,
+    pub year: Option<String>,
+    pub art_url: Option<String>,
+    pub tracks: Vec<LocalTrackMeta>,
+}
+
+impl LocalAlbum {
+    pub fn to_model_album(
+        &self,
+        resolve_artist_id: &impl Fn(&str) -> Option<String>,
+    ) -> crate::api::models::Album {
+        let artists = self
+            .artists
+            .iter()
+            .map(|name| {
+                let id = resolve_artist_id(name);
+                crate::api::models::ArtistRef {
+                    uri: id.as_ref().map(|id| format!("spotify:artist:{id}")),
+                    id,
+                    name: name.clone(),
+                }
+            })
+            .collect();
+        let images = self
+            .art_url
+            .iter()
+            .map(|url| crate::api::models::Image {
+                url: url.clone(),
+                width: None,
+                height: None,
+            })
+            .collect();
+        crate::api::models::Album {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            uri: self.uri.clone(),
+            album_type: Some("album".to_string()),
+            release_date: self.year.clone(),
+            total_tracks: Some(self.tracks.len() as u32),
+            images,
+            artists,
+            ..Default::default()
+        }
+    }
+}
+
+/// In-memory index of locally grouped albums and artist associations.
+#[derive(Clone, Debug, Default)]
+pub struct LocalLibraryIndex {
+    pub albums: HashMap<String, LocalAlbum>,
+    pub uri_to_album: HashMap<String, String>,
+    pub uri_to_meta: HashMap<String, LocalTrackMeta>,
+    pub artist_albums: HashMap<String, Vec<String>>,
+    pub artist_singles: HashMap<String, Vec<LocalTrackMeta>>,
+}
+
+impl LocalLibraryIndex {
+    pub fn build(mut tracks: Vec<LocalTrackMeta>) -> Self {
+        tracks.sort_by(|a, b| a.path.cmp(&b.path));
+        let mut index = Self::default();
+        let mut grouped: HashMap<(String, String), Vec<LocalTrackMeta>> = HashMap::new();
+        let mut singles: Vec<LocalTrackMeta> = Vec::new();
+
+        for track in tracks {
+            if !track.uri_key.is_empty() {
+                index
+                    .uri_to_meta
+                    .entry(track.uri_key.clone())
+                    .or_insert_with(|| track.clone());
+            }
+            let Some(album_name) = track
+                .album
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                singles.push(track);
+                continue;
+            };
+            let group_artist = track
+                .album_artist
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| track.artists.first().map(String::as_str))
+                .unwrap_or_default();
+            let key = (album_name.to_lowercase(), group_artist.to_lowercase());
+            grouped.entry(key).or_default().push(track);
+        }
+
+        for ((norm_album, norm_artist), mut group_tracks) in grouped {
+            group_tracks.sort_by(|a, b| {
+                let da = a.disc_number.unwrap_or(1);
+                let db = b.disc_number.unwrap_or(1);
+                let ta = a.track_number.unwrap_or(u32::MAX);
+                let tb = b.track_number.unwrap_or(u32::MAX);
+                da.cmp(&db)
+                    .then_with(|| ta.cmp(&tb))
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                    .then_with(|| a.path.cmp(&b.path))
+            });
+            let hash = stable_album_hash(&norm_album, &norm_artist);
+            let id = format!("{LOCAL_ALBUM_ID_PREFIX}{hash:016x}");
+            let uri = format!("{LOCAL_ALBUM_URI_PREFIX}{hash:016x}");
+            let name = group_tracks
+                .iter()
+                .find_map(|t| t.album.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+                .unwrap_or(&norm_album)
+                .to_string();
+            let album_artist = group_tracks
+                .iter()
+                .find_map(|t| {
+                    t.album_artist
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
+                .or_else(|| group_tracks.iter().find_map(|t| t.artists.first().map(String::as_str)))
+                .unwrap_or_default()
+                .to_string();
+            let mut artist_names = split_artists(&album_artist);
+            let mut artist_seen: HashSet<String> =
+                artist_names.iter().map(|s| s.to_lowercase()).collect();
+            let year = group_tracks.iter().find_map(|t| t.year.clone());
+            let art_url = group_tracks.first().map(|t| t.art_url.clone());
+
+            for track in &group_tracks {
+                if !track.uri_key.is_empty() {
+                    index.uri_to_album.insert(track.uri_key.clone(), id.clone());
+                }
+                for artist in &track.artists {
+                    let key = artist.to_lowercase();
+                    if artist_seen.insert(key.clone()) {
+                        // Track-level featured artists link to the album on their artist page.
+                        index
+                            .artist_albums
+                            .entry(key)
+                            .or_default()
+                            .push(id.clone());
+                    }
+                }
+            }
+            for artist in &artist_names {
+                let list = index
+                    .artist_albums
+                    .entry(artist.to_lowercase())
+                    .or_default();
+                if !list.contains(&id) {
+                    list.push(id.clone());
+                }
+            }
+            if artist_names.is_empty() && !album_artist.is_empty() {
+                artist_names.push(album_artist.clone());
+            }
+
+            index.albums.insert(
+                id,
+                LocalAlbum {
+                    id: format!("{LOCAL_ALBUM_ID_PREFIX}{hash:016x}"),
+                    uri,
+                    name,
+                    album_artist,
+                    artists: artist_names,
+                    year,
+                    art_url,
+                    tracks: group_tracks,
+                },
+            );
+        }
+
+        for list in index.artist_albums.values_mut() {
+            list.sort_by(|a, b| {
+                let aa = index.albums.get(a);
+                let ab = index.albums.get(b);
+                let ya = aa.and_then(|x| x.year.as_deref()).unwrap_or("");
+                let yb = ab.and_then(|x| x.year.as_deref()).unwrap_or("");
+                yb.cmp(ya).then_with(|| {
+                    aa.map(|x| x.name.to_lowercase())
+                        .cmp(&ab.map(|x| x.name.to_lowercase()))
+                })
+            });
+            list.dedup();
+        }
+
+        for single in singles {
+            for artist in &single.artists {
+                index
+                    .artist_singles
+                    .entry(artist.to_lowercase())
+                    .or_default()
+                    .push(single.clone());
+            }
+        }
+        for list in index.artist_singles.values_mut() {
+            list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        }
+
+        index
+    }
+}
+
+fn stable_album_hash(norm_album: &str, norm_artist: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in norm_album
+        .as_bytes()
+        .iter()
+        .chain(std::iter::once(&0xff))
+        .chain(norm_artist.as_bytes().iter())
+    {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn parse_disc_or_track_num(raw: &str) -> Option<u32> {
+    let head = raw.split('/').next()?.trim();
+    head.parse::<u32>().ok().filter(|&n| n > 0)
+}
+
+fn parse_year(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 4 && trimmed[..4].chars().all(|c| c.is_ascii_digit()) {
+        Some(trimmed[..4].to_string())
+    } else {
+        None
+    }
+}
+
+struct CachedMeta {
+    len: u64,
+    modified: SystemTime,
+    meta: Option<LocalTrackMeta>,
+}
+
+static META_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedMeta>>> = LazyLock::new(Default::default);
+
+/// Strictly read-only metadata reader for MP3, FLAC, M4A, MP4, and M4P files.
+pub fn read_track_meta(path: &Path) -> Option<LocalTrackMeta> {
+    let stamp = fs::metadata(path)
+        .and_then(|meta| Ok((meta.len(), meta.modified()?)))
+        .ok();
+    if let Some((len, modified)) = stamp {
+        let cache = META_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = cache.get(path)
+            && entry.len == len
+            && entry.modified == modified
+        {
+            return entry.meta.clone();
+        }
+    }
+
+    let meta = read_track_meta_uncached(path);
+    if let Some((len, modified)) = stamp {
+        let mut cache = META_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.insert(
+            path.to_path_buf(),
+            CachedMeta {
+                len,
+                modified,
+                meta: meta.clone(),
+            },
+        );
+    }
+    meta
+}
+
+fn read_track_meta_uncached(path: &Path) -> Option<LocalTrackMeta> {
+    let file = File::open(path).ok()?;
+    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
+        hint.with_extension(&ext.to_ascii_lowercase());
+    }
+    let mut probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            source,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?;
+
+    let mut title: Option<String> = None;
+    let mut artist: Option<String> = None;
+    let mut album_artist: Option<String> = None;
+    let mut album: Option<String> = None;
+    let mut disc_number: Option<u32> = None;
+    let mut track_number: Option<u32> = None;
+    let mut year: Option<String> = None;
+
+    let mut read_tags = |meta: symphonia::core::meta::Metadata<'_>| {
+        let mut meta = meta;
+        let Some(rev) = meta.skip_to_latest() else {
+            return;
+        };
+        for tag in rev.tags() {
+            let value = tag.value.to_string();
+            let key_upper = tag.key.to_ascii_uppercase();
+            match tag.std_key {
+                Some(StandardTagKey::TrackTitle) if title.is_none() => {
+                    title = non_empty(value);
+                }
+                Some(StandardTagKey::Artist) if artist.is_none() => {
+                    artist = non_empty(value);
+                }
+                Some(StandardTagKey::AlbumArtist) if album_artist.is_none() => {
+                    album_artist = non_empty(value);
+                }
+                Some(StandardTagKey::Album) if album.is_none() => {
+                    album = non_empty(value);
+                }
+                Some(StandardTagKey::DiscNumber) if disc_number.is_none() => {
+                    disc_number = parse_disc_or_track_num(&value);
+                }
+                Some(StandardTagKey::TrackNumber) if track_number.is_none() => {
+                    track_number = parse_disc_or_track_num(&value);
+                }
+                Some(StandardTagKey::Date | StandardTagKey::OriginalDate | StandardTagKey::ReleaseDate)
+                    if year.is_none() =>
+                {
+                    year = parse_year(&value);
+                }
+                _ => {
+                    if album_artist.is_none()
+                        && matches!(
+                            key_upper.as_str(),
+                            "ALBUMARTIST" | "ALBUM ARTIST" | "TPE2" | "AART"
+                        )
+                    {
+                        album_artist = non_empty(value);
+                    } else if disc_number.is_none()
+                        && matches!(key_upper.as_str(), "DISCNUMBER" | "TPOS" | "DISK")
+                    {
+                        disc_number = parse_disc_or_track_num(&value);
+                    } else if track_number.is_none()
+                        && matches!(key_upper.as_str(), "TRACKNUMBER" | "TRCK" | "TRKN")
+                    {
+                        track_number = parse_disc_or_track_num(&value);
+                    } else if year.is_none()
+                        && matches!(key_upper.as_str(), "YEAR" | "TYER" | "TDRC" | "DATE")
+                    {
+                        year = parse_year(&value);
+                    }
+                }
+            }
+        }
+    };
+
+    if let Some(meta) = probed.metadata.get() {
+        read_tags(meta);
+    }
+    read_tags(probed.format.metadata());
+
+    let (duration_ms, duration_secs) = probed
+        .format
+        .default_track()
+        .and_then(|track| {
+            let tb = track.codec_params.time_base?;
+            let frames = track.codec_params.n_frames?;
+            let time = tb.calc_time(frames);
+            let ms = (time.seconds.saturating_mul(1000) as f64 + time.frac * 1000.0)
+                .min(u32::MAX as f64) as u32;
+            Some((ms, time.seconds))
+        })
+        .unwrap_or((0, 0));
+
+    let artist_raw = artist.unwrap_or_default();
+    let title_final = title.unwrap_or_else(|| {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string()
+    });
+    let uri = format_local_uri(
+        &artist_raw,
+        album.as_deref().unwrap_or(""),
+        &title_final,
+        duration_secs,
+    );
+    let uri_key = crate::app::local_file_key(&uri);
+    let artists = split_artists(&artist_raw);
+    let art_url = crate::local_tags::art_url(path);
+
+    Some(LocalTrackMeta {
+        uri,
+        uri_key,
+        path: path.to_path_buf(),
+        title: title_final,
+        artist_raw,
+        artists,
+        album_artist,
+        album,
+        disc_number,
+        track_number,
+        year,
+        duration_ms,
+        art_url,
+    })
+}
+
+fn non_empty(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// A local song referenced in one or more loaded playlists that was not found
@@ -129,7 +797,26 @@ pub fn scan_folder(folder: &Path) -> ScanResult {
     cache.retain(|path, _| seen_m4a.contains(path) || !path.starts_with(folder));
     unreadable.sort_by(|a, b| a.0.cmp(&b.0));
 
-    ScanResult { uris, unreadable }
+    // Build read-only album/artist index from matched files (deduplicated by path).
+    let mut seen_paths = HashSet::new();
+    let mut meta_list = Vec::new();
+    for (uri, path) in &uris {
+        if !seen_paths.insert(path.clone()) {
+            continue;
+        }
+        if let Some(mut meta) = read_track_meta(path) {
+            meta.uri_key = crate::app::local_file_key(uri);
+            meta.uri = uri.clone();
+            meta_list.push(meta);
+        }
+    }
+    let index = LocalLibraryIndex::build(meta_list);
+
+    ScanResult {
+        uris,
+        unreadable,
+        index,
+    }
 }
 
 fn collect_audio_files(dir: &Path, librespot_out: &mut Vec<PathBuf>, m4a_out: &mut Vec<PathBuf>) {
@@ -1250,5 +1937,98 @@ mod tests {
         player.set_volume(20);
         let updated = f64::from_bits(player.volume_bits.load(Ordering::Relaxed)) as f32;
         assert!((updated - soloist_matched_gain(20)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn split_artists_handles_multi_artists_and_protects_comma_names() {
+        assert_eq!(
+            split_artists("Tyler, The Creator"),
+            vec!["Tyler, The Creator"]
+        );
+        assert_eq!(
+            split_artists("Kanye West, Jay-Z"),
+            vec!["Kanye West", "Jay-Z"]
+        );
+        assert_eq!(
+            split_artists("Tyler, The Creator feat. Kanye West"),
+            vec!["Tyler, The Creator", "Kanye West"]
+        );
+        assert_eq!(
+            split_artists("Kanye West (feat. Rick Ross, Jay-Z)"),
+            vec!["Kanye West", "Rick Ross", "Jay-Z"]
+        );
+        assert_eq!(
+            split_artists("Earth, Wind & Fire, Kool & The Gang"),
+            vec!["Earth, Wind & Fire", "Kool & The Gang"]
+        );
+        assert_eq!(split_artists("Lil Nas X"), vec!["Lil Nas X"]);
+        assert_eq!(
+            split_artists("Drake x 21 Savage"),
+            vec!["Drake", "21 Savage"]
+        );
+    }
+
+    #[test]
+    fn local_library_index_groups_sorts_and_keeps_singles_separate() {
+        let make = |title: &str,
+                    artist: &str,
+                    album_artist: Option<&str>,
+                    album: Option<&str>,
+                    disc: Option<u32>,
+                    track: Option<u32>,
+                    year: Option<&str>| {
+            let uri = format_local_uri(artist, album.unwrap_or(""), title, 180);
+            let uri_key = crate::app::local_file_key(&uri);
+            LocalTrackMeta {
+                uri,
+                uri_key,
+                path: PathBuf::from(format!("/music/{title}.mp3")),
+                title: title.into(),
+                artist_raw: artist.into(),
+                artists: split_artists(artist),
+                album_artist: album_artist.map(String::from),
+                album: album.map(String::from),
+                disc_number: disc,
+                track_number: track,
+                year: year.map(String::from),
+                duration_ms: 180_000,
+                art_url: format!("spotifast-local-art:/music/{title}.mp3"),
+            }
+        };
+
+        let tracks = vec![
+            make("Track 2", "Kanye West feat. Jay-Z", Some("Kanye West"), Some("My Album"), Some(1), Some(2), Some("2010")),
+            make("Track 1", "Kanye West", Some("Kanye West"), Some("My Album"), Some(1), Some(1), Some("2010")),
+            make("Disc 2 Track 1", "Kanye West", Some("Kanye West"), Some("My Album"), Some(2), Some(1), Some("2010")),
+            make("Loose Single", "Tyler, The Creator", None, None, None, None, None),
+        ];
+        let index = LocalLibraryIndex::build(tracks);
+        assert_eq!(index.albums.len(), 1);
+        let album = index.albums.values().next().unwrap();
+        let titles: Vec<&str> = album.tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, vec!["Track 1", "Track 2", "Disc 2 Track 1"]);
+        // Album appears under both Kanye West and featured artist Jay-Z.
+        assert_eq!(
+            index.artist_albums.get("kanye west").map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(index.artist_albums.get("jay-z").map(Vec::len), Some(1));
+        // Loose single without album tag stays separate under full protected artist name.
+        assert_eq!(
+            index.artist_singles.get("tyler, the creator").map(Vec::len),
+            Some(1)
+        );
+        assert!(index.artist_singles.get("tyler").is_none());
+    }
+
+    #[test]
+    fn disc_and_track_numbers_parse_slash_forms() {
+        assert_eq!(parse_disc_or_track_num("1/2"), Some(1));
+        assert_eq!(parse_disc_or_track_num("03/12"), Some(3));
+        assert_eq!(parse_disc_or_track_num("7"), Some(7));
+        assert_eq!(parse_disc_or_track_num("0"), None);
+        assert_eq!(parse_year("2021-08-29"), Some("2021".into()));
+        assert_eq!(parse_year("2010"), Some("2010".into()));
+        assert_eq!(parse_year(""), None);
     }
 }

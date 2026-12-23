@@ -1151,6 +1151,9 @@ pub struct Toast {
 #[derive(Clone, Debug)]
 pub enum Action {
     Open(Page),
+    /// Resolves a local track's artist name against Spotify (exact match only)
+    /// and opens the artist page if one exists.
+    OpenLocalArtist(String),
     /// Opens the radio of a song shown in a list, after caching the row's
     /// song so the page has its name and cover (#644).
     OpenSongRadio {

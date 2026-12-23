@@ -3351,10 +3351,13 @@ fn album_actions<'a>(
     saved: bool,
     view: Option<Arc<[String]>>,
 ) -> Actions<'a> {
+    let is_local = album
+        .uri
+        .starts_with(crate::local_player::LOCAL_ALBUM_URI_PREFIX);
     Actions {
         play_uri: Some(album.uri.clone()),
         view,
-        saved: Some((album.uri.clone(), saved)),
+        saved: (!is_local).then(|| (album.uri.clone(), saved)),
         saved_icons: (Icon::CirclePlus, Icon::CircleCheck),
         saved_tooltips: (
             gettext(locale, "Save to Your Library"),
@@ -3420,13 +3423,21 @@ fn album_hero(
         true,
         HeroArt::of(app),
     );
+    let kind = if album
+        .uri
+        .starts_with(crate::local_player::LOCAL_ALBUM_URI_PREFIX)
+    {
+        gettext(app.locale, "Local album")
+    } else {
+        app.album_kind_label(album)
+    };
     hero(
         app,
         ui,
         Hero {
             images,
             liked: false,
-            kind: app.album_kind_label(album),
+            kind,
             title: &album.name,
             description: None,
             byline,
