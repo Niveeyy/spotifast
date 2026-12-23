@@ -6294,7 +6294,7 @@ impl App {
                 MenuCommand::ToggleMute => (Action::ToggleMute, false),
                 MenuCommand::CheckForUpdates => (Action::CheckForUpdates, false),
                 MenuCommand::OpenRepo => (
-                    Action::OpenUrl("https://github.com/crmne/spotifast".into()),
+                    Action::OpenUrl("https://github.com/Niveeyy/spotifast".into()),
                     false,
                 ),
                 MenuCommand::Home => (Action::Open(Page::Home), true),
@@ -32683,7 +32683,7 @@ mod tests {
                 manual,
                 result: Ok(Some(crate::updates::Release {
                     version: "1.2.3".into(),
-                    url: "https://github.com/crmne/spotifast/releases/tag/v1.2.3".into(),
+                    url: "https://github.com/Niveeyy/spotifast/releases/tag/v1.2.3".into(),
                     published_at: None,
                 })),
             }]);
@@ -32704,7 +32704,7 @@ mod tests {
         let mut app = headless_app();
         app.update = Some(crate::updates::Release {
             version: "1.2.3".into(),
-            url: "https://github.com/crmne/spotifast/releases/tag/v1.2.3".into(),
+            url: "https://github.com/Niveeyy/spotifast/releases/tag/v1.2.3".into(),
             published_at: None,
         });
         app.update_download = DownloadState::Downloading {
@@ -32739,7 +32739,7 @@ mod tests {
         let mut app = headless_app();
         app.update = Some(crate::updates::Release {
             version: "1.2.3".into(),
-            url: "https://github.com/crmne/spotifast/releases/tag/v1.2.3".into(),
+            url: "https://github.com/Niveeyy/spotifast/releases/tag/v1.2.3".into(),
             published_at: None,
         });
         app.update_checking = true;
@@ -32964,7 +32964,7 @@ mod tests {
             manual: false,
             result: Ok(Some(crate::updates::Release {
                 version: "1.2.3".into(),
-                url: "https://github.com/crmne/spotifast/releases/tag/v1.2.3".into(),
+                url: "https://github.com/Niveeyy/spotifast/releases/tag/v1.2.3".into(),
                 published_at: None,
             })),
         }]);

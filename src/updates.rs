@@ -33,7 +33,7 @@ use std::sync::Mutex;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Where the release files are.
-const DOWNLOADS: &str = "https://github.com/crmne/spotifast/releases/download";
+const DOWNLOADS: &str = "https://github.com/Niveeyy/spotifast/releases/download";
 
 type UpdaterCache = Mutex<Option<(crate::settings::ProxyConfig, Updater)>>;
 static UPDATER: UpdaterCache = Mutex::new(None);
@@ -52,7 +52,7 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     // next one.
     appimage: true,
     ..UpdateConfig::new(
-        "crmne/spotifast",
+        "Niveeyy/spotifast",
         "Spotifast",
         "spotifast",
         env!("CARGO_PKG_VERSION"),
@@ -166,9 +166,8 @@ impl Notice {
     }
 }
 
-/// The command that adds Plenty's signed package repository (pkgs.plenty.is)
-/// and installs Spotifast from it, upgrading a copy installed another way.
-pub const INSTALLER: &str = "curl -fsSL https://spotifast.rocks/install | sh";
+/// Where manual updates for this fork can be downloaded.
+pub const INSTALLER: &str = "https://github.com/Niveeyy/spotifast/releases/latest";
 
 /// How a copy that can't replace itself gets a release.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -699,7 +698,7 @@ mod tests {
         assert_eq!(
             flatpak.download(),
             Some(
-                "https://github.com/crmne/spotifast/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
+                "https://github.com/Niveeyy/spotifast/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
             )
         );
         assert_eq!(
