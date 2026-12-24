@@ -684,6 +684,12 @@ msgstr "지우기"
 msgid "Built with love by {name}"
 msgstr "{name}이(가) 정성껏 만들었습니다"
 
+#. Translators: {name} is replaced by the fork maintainer's name, shown as a link.
+#: src/ui/widgets.rs:3748
+#, rust-format
+msgid "Vaultify fork of Spotifast by {name}"
+msgstr "Vaultify: {name}의 Spotifast 포크"
+
 #: src/ui/widgets.rs:3788
 msgid "Host"
 msgstr "호스트"
