@@ -292,6 +292,27 @@ impl Client {
                     result,
                 })
             }
+            ApiRequest::PlayInOrder { device_id, play }
+                if device_id.is_some() && device_id == &device.id =>
+            {
+                let uri = single_song(play, self.autoplay())?;
+                let result = async {
+                    let _guard = self.serial.lock().await;
+                    for command in [
+                        json!({"command":"set_shuffle", "enabled":false}),
+                        json!({"command":"play", "uri":uri}),
+                    ] {
+                        self.rpc_unlocked(port, command, None).await?;
+                    }
+                    Ok(())
+                }
+                .await
+                .map_err(failure);
+                Some(ApiResponse::Remote {
+                    action: RemoteAction::Play,
+                    result,
+                })
+            }
             // Adding remains on the existing serialized queue writer, so an
             // album and a single addition cannot overtake one another.
             _ => None,
