@@ -303,8 +303,8 @@ msgid "Mute"
 msgstr "靜音"
 
 #: src/ui/player_bar.rs:1056
-msgid "This device's volume can't be changed from Spotifast"
-msgstr "無法從 Spotifast 變更此裝置的音量"
+msgid "This device's volume can't be changed from Vaultify"
+msgstr "無法從 Vaultify 變更此裝置的音量"
 
 #: src/ui/player_bar.rs:1076 src/ui/devices.rs:400
 msgid "Connect to a device"
@@ -453,8 +453,8 @@ msgstr "目前處於離線狀態"
 #: src/ui/collection.rs:3230 src/ui/collection.rs:3489 src/ui/home.rs:34
 #: src/ui/library.rs:263 src/ui/show.rs:69 src/ui/show.rs:115
 #: src/ui/show.rs:145
-msgid "Spotifast will reconnect automatically when your connection returns."
-msgstr "連線恢復後，Spotifast 將自動重新連線。"
+msgid "Vaultify will reconnect automatically when your connection returns."
+msgstr "連線恢復後，Vaultify 將自動重新連線。"
 
 #. Translators: Keep {error} unchanged. It is the original failure detail.
 #: src/ui/lyrics.rs:260 src/ui/lyrics.rs:569 src/ui/lyrics.rs:972
@@ -723,8 +723,8 @@ msgid "Restoring proxy settings"
 msgstr "正在還原 Proxy 設定"
 
 #: src/app.rs:1876
-msgid "Couldn't change how Spotifast starts with your computer."
-msgstr "無法變更 Spotifast 隨電腦啟動的方式。"
+msgid "Couldn't change how Vaultify starts with your computer."
+msgstr "無法變更 Vaultify 隨電腦啟動的方式。"
 
 #: src/app.rs:2191 src/ui/soloist.rs:894
 msgid "Starting Soloist…"
@@ -787,12 +787,12 @@ msgstr "{error}原始設定檔保持不變，變更的偏好設定尚未儲存�
 #. Translators: {version} is a version number such as 1.4.0.
 #: src/app.rs:3404
 #, rust-format
-msgid "Spotifast {version} is available"
-msgstr "Spotifast {version} 現已推出"
+msgid "Vaultify {version} is available"
+msgstr "Vaultify {version} 現已推出"
 
 #: src/app.rs:3415
-msgid "Spotifast is up to date"
-msgstr "Spotifast 已是最新版本"
+msgid "Vaultify is up to date"
+msgstr "Vaultify 已是最新版本"
 
 #. Translators: {error} is an error message.
 #: src/app.rs:3423
@@ -808,27 +808,27 @@ msgstr "Soloist 無法下載新版本。明天會重試，目前版本仍保留�
 
 #: src/app.rs:3498
 msgid ""
-"Spotify's new Soloist build kept crashing on this computer, so Spotifast "
+"Spotify's new Soloist build kept crashing on this computer, so Vaultify "
 "went back to the previous one."
 msgstr ""
-"Spotify 新的 Soloist 版本在這台電腦上反覆當機，因此 Spotifast 已改回先前的版"
+"Spotify 新的 Soloist 版本在這台電腦上反覆當機，因此 Vaultify 已改回先前的版"
 "本。"
 
 #: src/app.rs:3509
 msgid ""
-"Soloist will use this key until Spotifast quits, but can't save it: no "
+"Soloist will use this key until Vaultify quits, but can't save it: no "
 "Secret portal backend answered. Enable one, such as GNOME Keyring or "
 "KWallet, to keep the key."
 msgstr ""
-"在結束 Spotifast 之前，Soloist 會使用此金鑰，但無法儲存它：沒有 Secret 入口後"
+"在結束 Vaultify 之前，Soloist 會使用此金鑰，但無法儲存它：沒有 Secret 入口後"
 "端回應。請啟用一個後端（例如 GNOME Keyring 或 KWallet）以保留金鑰。"
 
 #: src/app.rs:3511
 msgid ""
-"Soloist will use this key until Spotifast quits, but can't save it: the "
+"Soloist will use this key until Vaultify quits, but can't save it: the "
 "system credential store is unavailable. Unlock or enable it to keep the key."
 msgstr ""
-"在結束 Spotifast 之前，Soloist 會使用此金鑰，但無法儲存它：系統憑證儲存區無法"
+"在結束 Vaultify 之前，Soloist 會使用此金鑰，但無法儲存它：系統憑證儲存區無法"
 "使用。請解鎖或啟用它以保留金鑰。"
 
 #: src/app.rs:3794
@@ -1059,8 +1059,8 @@ msgid "This song's album is not on Spotify"
 msgstr "這首歌曲所屬的專輯不在 Spotify 上"
 
 #: src/app.rs:10684
-msgid "Spotifast cannot open this kind of Spotify link"
-msgstr "Spotifast 無法開啟這類 Spotify 連結"
+msgid "Vaultify cannot open this kind of Spotify link"
+msgstr "Vaultify 無法開啟這類 Spotify 連結"
 
 #: src/app.rs:10933
 msgid "Nothing is playing. Pick something first"
@@ -1359,28 +1359,28 @@ msgstr "Spotify 註冊"
 
 #: src/ui/settings.rs:545
 msgid ""
-"You're still on the shared sign-in Spotifast used before, which Spotify can "
-"stop accepting at any time. Register Spotifast to keep listening."
+"You're still on the shared sign-in Vaultify used before, which Spotify can "
+"stop accepting at any time. Register Vaultify to keep listening."
 msgstr ""
-"你仍在使用 Spotifast 以前使用的共用登入，Spotify 隨時可能停止接受它。請註冊 "
-"Spotifast 以繼續收聽。"
+"你仍在使用 Vaultify 以前使用的共用登入，Spotify 隨時可能停止接受它。請註冊 "
+"Vaultify 以繼續收聽。"
 
 #: src/ui/settings.rs:550
-msgid "Spotifast connects with the Client ID you registered with Spotify."
-msgstr "Spotifast 使用你在 Spotify 註冊的 Client ID 連線。"
+msgid "Vaultify connects with the Client ID you registered with Spotify."
+msgstr "Vaultify 使用你在 Spotify 註冊的 Client ID 連線。"
 
 #: src/ui/settings.rs:555 src/ui/dialogs.rs:54 src/ui/login.rs:456
 #: src/ui/mod.rs:439
-msgid "Register Spotifast"
-msgstr "註冊 Spotifast"
+msgid "Register Vaultify"
+msgstr "註冊 Vaultify"
 
 #: src/ui/settings.rs:558
 msgid "It takes about two minutes in Spotify's developer dashboard."
 msgstr "在 Spotify 開發人員資訊主頁中大約需要兩分鐘。"
 
 #: src/ui/settings.rs:563
-msgid "Spotifast registered"
-msgstr "Spotifast 已註冊"
+msgid "Vaultify registered"
+msgstr "Vaultify 已註冊"
 
 #: src/ui/settings.rs:567
 msgid ""
@@ -1388,8 +1388,8 @@ msgid ""
 msgstr "受支援的請求使用你的 Client ID。其他請求使用共用登入。"
 
 #: src/ui/settings.rs:572
-msgid "Spotifast uses your Client ID for Spotify's Web API."
-msgstr "Spotifast 將你的 Client ID 用於 Spotify 的 Web API。"
+msgid "Vaultify uses your Client ID for Spotify's Web API."
+msgstr "Vaultify 將你的 Client ID 用於 Spotify 的 Web API。"
 
 #: src/ui/settings.rs:578
 msgid "Authorize your Client ID"
@@ -1543,13 +1543,13 @@ msgstr "歌曲之間不插入靜音。"
 
 #: src/ui/settings.rs:806
 msgid ""
-"Spotifast hides to the system tray. Quit from the tray menu or with Ctrl+Q."
-msgstr "Spotifast 會隱藏到系統匣。可從系統匣選單或按 Ctrl+Q 結束。"
+"Vaultify hides to the system tray. Quit from the tray menu or with Ctrl+Q."
+msgstr "Vaultify 會隱藏到系統匣。可從系統匣選單或按 Ctrl+Q 結束。"
 
 #: src/ui/settings.rs:811
 msgid ""
-"Spotifast hides to the menu bar. Quit from its menu-bar icon or with Cmd+Q."
-msgstr "Spotifast 會隱藏到選單列。可從選單列圖像或按 Cmd+Q 結束。"
+"Vaultify hides to the menu bar. Quit from its menu-bar icon or with Cmd+Q."
+msgstr "Vaultify 會隱藏到選單列。可從選單列圖像或按 Cmd+Q 結束。"
 
 #: src/ui/settings.rs:817
 msgid "Output buffer"
@@ -1583,10 +1583,10 @@ msgstr "本機檔案"
 
 #: src/ui/settings.rs:843
 msgid ""
-"When off, Spotifast lives in the menu bar and leaves Cmd+Tab. Open it from "
+"When off, Vaultify lives in the menu bar and leaves Cmd+Tab. Open it from "
 "its menu-bar icon."
 msgstr ""
-"關閉後，Spotifast 只會留在選單列，也不會出現在 Cmd+Tab 中。請從選單列圖像打開"
+"關閉後，Vaultify 只會留在選單列，也不會出現在 Cmd+Tab 中。請從選單列圖像打開"
 "它。"
 
 #: src/ui/settings.rs:849
@@ -1752,8 +1752,8 @@ msgstr ""
 
 #: src/ui/settings.rs:1304
 msgid ""
-"Draw Spotifast's own title bar and window buttons instead of the desktop's."
-msgstr "使用 Spotifast 自己的標題列和視窗按鈕，而不是桌面環境提供的。"
+"Draw Vaultify's own title bar and window buttons instead of the desktop's."
+msgstr "使用 Vaultify 自己的標題列和視窗按鈕，而不是桌面環境提供的。"
 
 #: src/ui/settings.rs:1312
 msgid ""
@@ -1957,34 +1957,34 @@ msgstr "預設集"
 #: src/ui/settings.rs:2082
 #, rust-format
 msgid ""
-"None yet in {folder}. Add .milk files here. Spotifast downloads presets when "
+"None yet in {folder}. Add .milk files here. Vaultify downloads presets when "
 "MilkDrop first opens with an empty folder."
 msgstr ""
 "{folder} 中還沒有預設集。請將 .milk 檔案加入這裡。第一次開啟 MilkDrop 時若資"
-"料夾是空的，Spotifast 會下載預設集。"
+"料夾是空的，Vaultify 會下載預設集。"
 
 #. Translators: {folder} is the path of the MilkDrop presets folder.
 #: src/ui/settings.rs:2088
 #, rust-format
 msgid ""
-"One preset in {folder}. Add .milk files here. Spotifast downloads presets "
+"One preset in {folder}. Add .milk files here. Vaultify downloads presets "
 "when MilkDrop first opens with an empty folder."
 msgstr ""
 "{folder} 中有 1 個預設集。請將 .milk 檔案加入這裡。第一次開啟 MilkDrop 時若資"
-"料夾是空的，Spotifast 會下載預設集。"
+"料夾是空的，Vaultify 會下載預設集。"
 
 #. Translators: {count} is the number of presets, {folder} the path of the MilkDrop presets folder.
 #: src/ui/settings.rs:2094
 #, rust-format
 msgid ""
-"{count} preset in {folder}. Add .milk files here. Spotifast downloads "
+"{count} preset in {folder}. Add .milk files here. Vaultify downloads "
 "presets when MilkDrop first opens with an empty folder."
 msgid_plural ""
-"{count} presets in {folder}. Add .milk files here. Spotifast downloads "
+"{count} presets in {folder}. Add .milk files here. Vaultify downloads "
 "presets when MilkDrop first opens with an empty folder."
 msgstr[0] ""
 "{folder} 中有 {count} 個預設集。請將 .milk 檔案加入這裡。第一次開啟 MilkDrop "
-"時若資料夾是空的，Spotifast 會下載預設集。"
+"時若資料夾是空的，Vaultify 會下載預設集。"
 
 #: src/ui/settings.rs:2103
 msgid "Time per preset"
@@ -2147,8 +2147,8 @@ msgstr "每天檢查一次 GitHub，不會傳送任何個人資料。"
 #: src/ui/settings.rs:2466
 msgid ""
 "Downloads new releases in the background and installs them the next time "
-"Spotifast starts."
-msgstr "在背景下載新版本，並在下次啟動 Spotifast 時安裝。"
+"Vaultify starts."
+msgstr "在背景下載新版本，並在下次啟動 Vaultify 時安裝。"
 
 #: src/ui/settings.rs:2500 src/ui/show.rs:42
 msgid "About"
@@ -2204,8 +2204,8 @@ msgid "In the tray"
 msgstr "在系統匣中"
 
 #: src/ui/settings.rs:2647
-msgid "Allow Spotifast in System Settings, General, Login Items."
-msgstr "請在「系統設定」>「一般」>「登入項目」中允許 Spotifast。"
+msgid "Allow Vaultify in System Settings, General, Login Items."
+msgstr "請在「系統設定」>「一般」>「登入項目」中允許 Vaultify。"
 
 #: src/ui/settings.rs:2653
 msgid ""
@@ -2222,12 +2222,12 @@ msgstr ""
 "要在系統匣中啟動，需要開啟「關閉視窗後繼續播放音樂」。在此之前會開啟視窗。"
 
 #: src/ui/settings.rs:2664
-msgid "Open Spotifast when you log in, with its window or in the menu bar."
-msgstr "登入時開啟 Spotifast，顯示視窗或留在選單列中。"
+msgid "Open Vaultify when you log in, with its window or in the menu bar."
+msgstr "登入時開啟 Vaultify，顯示視窗或留在選單列中。"
 
 #: src/ui/settings.rs:2669
-msgid "Open Spotifast when you log in, with its window or in the tray."
-msgstr "登入時開啟 Spotifast，顯示視窗或留在系統匣中。"
+msgid "Open Vaultify when you log in, with its window or in the tray."
+msgstr "登入時開啟 Vaultify，顯示視窗或留在系統匣中。"
 
 #: src/ui/settings.rs:2775
 msgctxt "language"
@@ -2254,17 +2254,17 @@ msgstr "用 Spotify Soloist 聆聽"
 
 #: src/ui/soloist.rs:320
 msgid ""
-"Spotify's own player, running on this computer. Spotifast sets it up and "
+"Spotify's own player, running on this computer. Vaultify sets it up and "
 "keeps it updated."
-msgstr "Spotify 官方播放器，在這部電腦上執行。Spotifast 負責設定和更新。"
+msgstr "Spotify 官方播放器，在這部電腦上執行。Vaultify 負責設定和更新。"
 
 #: src/ui/soloist.rs:326
 msgid "Get your personal key from Spotify."
 msgstr "從 Spotify 取得你的個人金鑰。"
 
 #: src/ui/soloist.rs:327
-msgid "Spotifast downloads the player."
-msgstr "Spotifast 下載播放器。"
+msgid "Vaultify downloads the player."
+msgstr "Vaultify 下載播放器。"
 
 #: src/ui/soloist.rs:328
 msgid "Choose it once in the Spotify app."
@@ -2288,10 +2288,10 @@ msgstr "取得 Soloist 金鑰"
 
 #: src/ui/soloist.rs:373
 msgid ""
-"Spotify gives each Premium account its own key. Spotifast keeps it in your "
+"Spotify gives each Premium account its own key. Vaultify keeps it in your "
 "system's credential store."
 msgstr ""
-"Spotify 為每個 Premium 帳戶提供專屬金鑰。Spotifast 會將其儲存在系統的認證存放"
+"Spotify 為每個 Premium 帳戶提供專屬金鑰。Vaultify 會將其儲存在系統的認證存放"
 "區中。"
 
 #: src/ui/soloist.rs:389
@@ -2442,8 +2442,8 @@ msgid "Soloist needs your key"
 msgstr "Soloist 需要你的金鑰"
 
 #: src/ui/soloist.rs:780 src/ui/soloist.rs:901
-msgid "Spotifast can't find the key you saved."
-msgstr "Spotifast 找不到你儲存的金鑰。"
+msgid "Vaultify can't find the key you saved."
+msgstr "Vaultify 找不到你儲存的金鑰。"
 
 #: src/ui/soloist.rs:783 src/ui/soloist.rs:1048
 msgid "Add your key"
@@ -2560,14 +2560,14 @@ msgstr "這看起來不是 Soloist 金鑰。"
 
 #: src/soloist/mod.rs:88
 msgid ""
-"Spotifast couldn't reach your saved key. Unlock the system credential store "
+"Vaultify couldn't reach your saved key. Unlock the system credential store "
 "and try again."
-msgstr "Spotifast 無法讀取你儲存的金鑰。請解鎖系統的認證存放區後再試一次。"
+msgstr "Vaultify 無法讀取你儲存的金鑰。請解鎖系統的認證存放區後再試一次。"
 
 #: src/soloist/mod.rs:92
 msgid ""
-"Spotifast couldn't download Soloist. Check your connection and try again."
-msgstr "Spotifast 無法下載 Soloist。請檢查連線後再試一次。"
+"Vaultify couldn't download Soloist. Check your connection and try again."
+msgstr "Vaultify 無法下載 Soloist。請檢查連線後再試一次。"
 
 #: src/soloist/mod.rs:96
 msgid ""
@@ -2945,17 +2945,17 @@ msgid "Play here"
 msgstr "在這裡播放"
 
 #: src/ui/dialogs.rs:48
-msgid "Register Spotifast with Spotify"
-msgstr "向 Spotify 註冊 Spotifast"
+msgid "Register Vaultify with Spotify"
+msgstr "向 Spotify 註冊 Vaultify"
 
 #: src/ui/dialogs.rs:50
 msgid ""
-"You're on the shared sign-in Spotifast used before. Spotifast no longer "
-"offers it, and Spotify can stop accepting it at any time. Register Spotifast "
+"You're on the shared sign-in Vaultify used before. Vaultify no longer "
+"offers it, and Spotify can stop accepting it at any time. Register Vaultify "
 "so nothing stops your music. It takes about two minutes."
 msgstr ""
-"你正在使用 Spotifast 以前使用的共用登入。Spotifast 已不再提供它，Spotify 也隨"
-"時可能停止接受它。請註冊 Spotifast，讓音樂不會中斷。大約需要兩分鐘。"
+"你正在使用 Vaultify 以前使用的共用登入。Vaultify 已不再提供它，Spotify 也隨"
+"時可能停止接受它。請註冊 Vaultify，讓音樂不會中斷。大約需要兩分鐘。"
 
 #: src/ui/dialogs.rs:68
 msgid "Delete playlist?"
@@ -3001,9 +3001,9 @@ msgstr "這個帳戶無法在這裡播放音樂"
 #: src/ui/dialogs.rs:212
 msgid ""
 "Playback needs Spotify Premium. Free accounts can browse and search, but "
-"cannot play music through Spotifast."
+"cannot play music through Vaultify."
 msgstr ""
-"播放需要 Spotify Premium。免費帳戶可以瀏覽和搜尋，但無法透過 Spotifast 播放音"
+"播放需要 Spotify Premium。免費帳戶可以瀏覽和搜尋，但無法透過 Vaultify 播放音"
 "樂。"
 
 #: src/ui/dialogs.rs:221
@@ -3367,8 +3367,8 @@ msgstr "你追蹤的藝人的新專輯和單曲會顯示在這裡。"
 
 #: src/ui/login.rs:156
 #, rust-format
-msgid "Spotifast {version} • not affiliated with Spotify"
-msgstr "Spotifast {version} • 與 Spotify 無關"
+msgid "Vaultify {version} • not affiliated with Spotify"
+msgstr "Vaultify {version} • 與 Spotify 無關"
 
 #: src/ui/login.rs:170
 msgid ""
@@ -3394,10 +3394,10 @@ msgstr ""
 
 #: src/ui/login.rs:182
 msgid ""
-"Spotify no longer accepts the shared sign-in Spotifast used before. Register "
-"Spotifast to keep listening."
+"Spotify no longer accepts the shared sign-in Vaultify used before. Register "
+"Vaultify to keep listening."
 msgstr ""
-"Spotify 已不再接受 Spotifast 以前使用的共用登入。請註冊 Spotifast 以繼續收"
+"Spotify 已不再接受 Vaultify 以前使用的共用登入。請註冊 Vaultify 以繼續收"
 "聽。"
 
 #: src/ui/login.rs:219
@@ -3427,15 +3427,15 @@ msgstr "使用 Spotify 登入"
 
 #: src/ui/login.rs:321
 msgid ""
-"Sign in through your browser. Spotifast never sees your password. Local "
+"Sign in through your browser. Vaultify never sees your password. Local "
 "playback needs Spotify Premium."
 msgstr ""
-"透過瀏覽器登入。Spotifast 永遠不會看到你的密碼。本機播放需要 Spotify "
+"透過瀏覽器登入。Vaultify 永遠不會看到你的密碼。本機播放需要 Spotify "
 "Premium。"
 
 #: src/ui/login.rs:330
-msgid "How to register Spotifast"
-msgstr "如何註冊 Spotifast"
+msgid "How to register Vaultify"
+msgstr "如何註冊 Vaultify"
 
 #: src/ui/login.rs:354
 msgid "Proxy Settings"
@@ -3449,10 +3449,10 @@ msgstr "Client ID 由 32 個字母和數字組成。請從 Spotify 開發人員�
 
 #: src/ui/login.rs:464
 msgid ""
-"Spotify asks you to register Spotifast once, on an account with Premium. It "
+"Spotify asks you to register Vaultify once, on an account with Premium. It "
 "takes about two minutes and gives you a Client ID."
 msgstr ""
-"Spotify 要求你用具有 Premium 的帳戶註冊一次 Spotifast。大約需要兩分鐘，完成後"
+"Spotify 要求你用具有 Premium 的帳戶註冊一次 Vaultify。大約需要兩分鐘，完成後"
 "你會得到一個 Client ID。"
 
 #: src/ui/login.rs:474
@@ -3482,10 +3482,10 @@ msgstr "Spotify 在共用登入上回應緩慢。"
 
 #: src/ui/mod.rs:434
 msgid ""
-"Spotifast no longer offers the shared sign-in, and Spotify can stop "
-"accepting it at any time. Register Spotifast and you won't have to wait."
+"Vaultify no longer offers the shared sign-in, and Spotify can stop "
+"accepting it at any time. Register Vaultify and you won't have to wait."
 msgstr ""
-"Spotifast 已不再提供共用登入，Spotify 也隨時可能停止接受它。註冊 Spotifast，"
+"Vaultify 已不再提供共用登入，Spotify 也隨時可能停止接受它。註冊 Vaultify，"
 "就不用再等了。"
 
 #. Translators: a button that opens a page explaining why
@@ -3496,11 +3496,11 @@ msgstr "為什麼？"
 
 #: src/ui/mod.rs:468
 msgid ""
-"Spotify refused the key that unlocks the audio. Spotifast can't fix that, "
+"Spotify refused the key that unlocks the audio. Vaultify can't fix that, "
 "but it sometimes clears up on its own. You can still play on your phone or "
 "another Spotify device."
 msgstr ""
-"Spotify 拒絕提供解鎖音訊的金鑰。Spotifast 沒辦法解決，但有時過一陣子會自己恢"
+"Spotify 拒絕提供解鎖音訊的金鑰。Vaultify 沒辦法解決，但有時過一陣子會自己恢"
 "復。你仍然可以在手機或其他 Spotify 裝置上播放。"
 
 #: src/ui/mod.rs:473
@@ -3737,8 +3737,8 @@ msgstr "想播放什麼？"
 
 #: src/ui/topbar.rs:559
 msgid ""
-"Spotifast is offline. Reconnecting automatically when connection returns."
-msgstr "Spotifast 處於離線狀態。連線恢復後將自動重新連線。"
+"Vaultify is offline. Reconnecting automatically when connection returns."
+msgstr "Vaultify 處於離線狀態。連線恢復後將自動重新連線。"
 
 #: src/ui/topbar.rs:587
 msgid "MilkDrop visualiser (Ctrl+Shift+K)"
@@ -3771,8 +3771,8 @@ msgid "Version {version} is available."
 msgstr "版本 {version} 現已推出。"
 
 #: src/ui/update.rs:21
-msgid "Update Spotifast"
-msgstr "更新 Spotifast"
+msgid "Update Vaultify"
+msgstr "更新 Vaultify"
 
 #: src/ui/update.rs:53
 msgid "Close update"
@@ -3787,12 +3787,12 @@ msgid "Ready to install"
 msgstr "可以安裝"
 
 #: src/ui/update.rs:118
-msgid "Music playing on this computer will stop when Spotifast restarts."
-msgstr "Spotifast 重新啟動時，這台電腦上正在播放的音樂將會停止。"
+msgid "Music playing on this computer will stop when Vaultify restarts."
+msgstr "Vaultify 重新啟動時，這台電腦上正在播放的音樂將會停止。"
 
 #: src/ui/update.rs:131
-msgid "If you don't restart now, it installs the next time Spotifast starts."
-msgstr "如果現在不重新啟動，會在下次啟動 Spotifast 時安裝。"
+msgid "If you don't restart now, it installs the next time Vaultify starts."
+msgstr "如果現在不重新啟動，會在下次啟動 Vaultify 時安裝。"
 
 #: src/ui/update.rs:139
 msgid "Restart to update"
@@ -3835,18 +3835,18 @@ msgstr "從 AUR 安裝。使用以下指令更新："
 #: src/ui/update.rs:291
 msgid ""
 "Installed from the Fedora COPR, which no longer gets new versions. Move to "
-"Spotifast's package repository with this command:"
+"Vaultify's package repository with this command:"
 msgstr ""
-"從 Fedora COPR 安裝，而 COPR 已不再提供新版本。使用以下指令改用 Spotifast 的"
+"從 Fedora COPR 安裝，而 COPR 已不再提供新版本。使用以下指令改用 Vaultify 的"
 "套件庫："
 
 #. Translators: a command to copy follows.
 #: src/ui/update.rs:298
 msgid ""
-"Installed from a downloaded package. Add Spotifast's package repository, "
+"Installed from a downloaded package. Add Vaultify's package repository, "
 "which updates it with the rest of your system, with this command:"
 msgstr ""
-"從下載的套件安裝。使用以下指令加入 Spotifast 的套件庫，它會隨系統其他部分一起"
+"從下載的套件安裝。使用以下指令加入 Vaultify 的套件庫，它會隨系統其他部分一起"
 "更新："
 
 #. Translators: a command to copy follows.
@@ -4153,8 +4153,8 @@ msgid "On Wayland, use your desktop's Keep Above shortcut or window rule."
 msgstr "在 Wayland 上，請使用桌面環境的「最上層顯示」快捷鍵或視窗規則。"
 
 #: src/window.rs:31
-msgid "Spotifast cannot open its window"
-msgstr "Spotifast 無法開啟視窗"
+msgid "Vaultify cannot open its window"
+msgstr "Vaultify 無法開啟視窗"
 
 #: src/window.rs:34
 msgid "Open page"
@@ -4162,11 +4162,11 @@ msgstr "開啟頁面"
 
 #: src/window.rs:51
 msgid ""
-"On Windows on ARM, the OpenGL that Spotifast draws with comes from "
+"On Windows on ARM, the OpenGL that Vaultify draws with comes from "
 "Microsoft's OpenCL, OpenGL & Vulkan Compatibility Pack. Open its Microsoft "
 "Store page to install or repair it?"
 msgstr ""
-"在 ARM 版 Windows 上，Spotifast 用來繪製介面的 OpenGL 由 Microsoft 的 "
+"在 ARM 版 Windows 上，Vaultify 用來繪製介面的 OpenGL 由 Microsoft 的 "
 "OpenCL, OpenGL & Vulkan Compatibility Pack 提供。要開啟其 Microsoft Store 頁"
 "面以安裝或修復嗎？"
 
@@ -4175,10 +4175,10 @@ msgstr ""
 #: src/window.rs:58
 #, rust-format
 msgid ""
-"Spotifast needs a graphics driver with OpenGL 2.0 or newer, and this PC or "
+"Vaultify needs a graphics driver with OpenGL 2.0 or newer, and this PC or "
 "virtual machine does not provide one. Install the graphics driver, or turn "
 "on GPU acceleration for the virtual machine. Open {url} to read more?"
 msgstr ""
-"Spotifast 需要支援 OpenGL 2.0 或更新版本的顯示卡驅動程式，而這台電腦或虛擬機"
+"Vaultify 需要支援 OpenGL 2.0 或更新版本的顯示卡驅動程式，而這台電腦或虛擬機"
 "器沒有提供。請安裝顯示卡驅動程式，或為虛擬機器開啟 GPU 加速。要開啟 {url} 了"
 "解更多嗎？"

@@ -65,8 +65,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 rect
             };
             fastframe_titlebar::drag(ui, drag_rect);
-            let top = super::blend(palette.window, palette.accent, 0.10);
-            super::widgets::paint_vertical_gradient(ui, rect, top, palette.window);
+            let magenta = egui::Color32::from_rgb(0xC2, 0x18, 0x7A);
+            let (top, bottom) = if palette.dark {
+                (magenta, egui::Color32::BLACK)
+            } else {
+                (super::blend(palette.window, magenta, 0.18), palette.window)
+            };
+            super::widgets::paint_vertical_gradient(ui, rect, top, bottom);
             let waiting = connecting || matches!(app.auth, AuthStatus::WaitingForBrowser { .. });
             let steps = !waiting && show_steps(app, &ctx);
             // Two columns share what the window has beside the card's
@@ -153,7 +158,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 // Translators: {version} is the app's version number, such as 1.2.0.
                 gettext(
                     app.locale,
-                    "Spotifast {version} • not affiliated with Spotify",
+                    "Vaultify {version} • not affiliated with Spotify",
                 )
                 .replace("{version}", env!("CARGO_PKG_VERSION")),
                 theme::regular(11.5),
@@ -179,7 +184,7 @@ fn problem_text(locale: crate::i18n::Locale, problem: SignInProblem) -> String {
         ),
         SignInProblem::SharedRetired => gettext(
             locale,
-            "Spotify no longer accepts the shared sign-in Spotifast used before. Register Spotifast to keep listening.",
+            "Spotify no longer accepts the shared sign-in Vaultify used before. Register Vaultify to keep listening.",
         ),
         SignInProblem::Expired => {
             gettext(locale, "Your Spotify sign-in expired. Please sign in again.")
@@ -209,7 +214,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
     ui.add_space(6.0);
     theme::text(
         ui,
-        "Spotifast",
+        "Vaultify",
         theme::bold(if steps { 26.0 } else { 30.0 }),
         palette.text,
     );
@@ -318,7 +323,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                 ui,
                 gettext(
                     locale,
-                    "Sign in through your browser. Spotifast never sees your password. Local playback needs Spotify Premium.",
+                    "Sign in through your browser. Vaultify never sees your password. Local playback needs Spotify Premium.",
                 ),
                 theme::regular(12.5),
                 palette.secondary,
@@ -327,7 +332,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                 ui.add_space(4.0);
                 if theme::link(
                     ui,
-                    gettext(locale, "How to register Spotifast"),
+                    gettext(locale, "How to register Vaultify"),
                     theme::regular(13.0),
                     palette.secondary,
                 )
@@ -453,7 +458,7 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
     ui.add_space(4.0);
     theme::text(
         ui,
-        gettext(locale, "Register Spotifast"),
+        gettext(locale, "Register Vaultify"),
         theme::bold(18.0),
         palette.text,
     );
@@ -461,7 +466,7 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         ui,
         gettext(
             locale,
-            "Spotify asks you to register Spotifast once, on an account with Premium. It takes about two minutes and gives you a Client ID.",
+            "Spotify asks you to register Vaultify once, on an account with Premium. It takes about two minutes and gives you a Client ID.",
         ),
         theme::regular(13.0),
         palette.secondary,

@@ -506,7 +506,7 @@ impl LocalLibraryIndex {
             }
         }
         for list in index.artist_singles.values_mut() {
-            list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+            list.sort_by_key(|a| a.title.to_lowercase());
         }
 
         index
@@ -1292,11 +1292,8 @@ impl AudioOut {
 
     fn maintain(&mut self) -> Result<bool, String> {
         let _ = self.device.take_errors();
-        match self.device.maintain() {
-            fastframe_audio::Maintained::Failed(err) => {
-                return Err(format!("Audio output failed: {err}"));
-            }
-            _ => {}
+        if let fastframe_audio::Maintained::Failed(err) = self.device.maintain() {
+            return Err(format!("Audio output failed: {err}"));
         }
         let made = self
             .made
@@ -1636,10 +1633,10 @@ fn run_worker(
                         }
                     };
                     let mut actual_ms = 0;
-                    if start_ms > 0 {
-                        if let Ok(pos) = opened.seek(start_ms) {
-                            actual_ms = pos;
-                        }
+                    if start_ms > 0
+                        && let Ok(pos) = opened.seek(start_ms)
+                    {
+                        actual_ms = pos;
                     }
 
                     if out.is_none() {
@@ -2049,7 +2046,7 @@ mod tests {
             index.artist_singles.get("tyler, the creator").map(Vec::len),
             Some(1)
         );
-        assert!(index.artist_singles.get("tyler").is_none());
+        assert!(!index.artist_singles.contains_key("tyler"));
     }
 
     #[test]

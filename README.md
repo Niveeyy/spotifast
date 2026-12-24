@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/images/logo.svg" alt="Spotifast logo" width="110" height="110">
+  <img src="docs/assets/images/logo.svg" alt="Vaultify logo" width="110" height="110">
 </p>
 
-<h1 align="center">Spotifast · Local Files Fork</h1>
+<h1 align="center">Vaultify</h1>
 
 <p align="center"><strong>Your streaming library and your own files, finally in one place.</strong></p>
 
@@ -20,7 +20,7 @@
   <img src="docs/fork/main.png" alt="Main window showing an album and its cover art" width="900">
 </p>
 
-> **Unofficial fork.** The original project is [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
+> **Unofficial fork.** Vaultify is a fork of [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
 
 ---
 
@@ -84,7 +84,7 @@ A soft gradient based on the current album cover fills the entire window and fad
 
 1. Download the `.msi` from the [latest release](https://github.com/Niveeyy/spotifast/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may show a warning.
 2. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8989/login` and **Web API** ticked.
-3. Paste its Client ID into Spotifast and sign in. Playback needs **Spotify Premium**.
+3. Paste its Client ID into Vaultify and sign in. Playback needs **Spotify Premium**.
 4. Set up Spotify Soloist when asked.
 5. Choose your local music folder in Settings.
 
@@ -108,4 +108,4 @@ cargo build --release --no-default-features --features soloist-native-audio
 
 ## ❤️ Credits and license
 
-Spotifast is the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.
+Vaultify is a fork of Spotifast, the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.

@@ -1134,7 +1134,7 @@ const RECENTS_PAGE: u32 = 50;
 /// Who the desktop's media controls belong to. Links to Spotify, as
 /// `spotify:` URIs or web addresses, are what they may ask Spotifast to open.
 fn media_app() -> fastframe_now_playing::App {
-    let mut app = fastframe_now_playing::App::new("spotifast", "Spotifast");
+    let mut app = fastframe_now_playing::App::new("spotifast", "Vaultify");
     app.uri_schemes = vec!["spotify".into(), "https".into(), "http".into()];
     app
 }
@@ -1196,7 +1196,7 @@ impl fastframe_shell::Resident for App {
     /// window opens instead.
     fn start_hidden(&mut self) -> bool {
         if self.tray.is_none() || !self.settings.keep_playing_in_background {
-            log::info!("starting with the window: nothing would keep Spotifast in the tray");
+            log::info!("starting with the window: nothing would keep Vaultify in the tray");
             return false;
         }
         self.begin_hidden_start(Instant::now());
@@ -1287,12 +1287,12 @@ fn tray_config() -> fastframe_tray::Config {
     use fastframe_tray::MenuItem;
     fastframe_tray::Config {
         id: "spotifast",
-        title: "Spotifast".into(),
+        title: "Vaultify".into(),
         icon: util::app_icon_rgba,
         template_icon: Some(util::tray_template_rgba),
         themed_icon: true,
         menu: vec![
-            MenuItem::action(TRAY_SHOW, "Show or hide Spotifast"),
+            MenuItem::action(TRAY_SHOW, "Show or hide Vaultify"),
             MenuItem::action(TRAY_MAIN_WINDOW, "Open main window"),
             MenuItem::Separator,
             MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(false)),
@@ -1980,10 +1980,10 @@ impl App {
                 }
             }
             Err(error) => {
-                log::warn!("couldn't change how Spotifast starts at login: {error}");
+                log::warn!("couldn't change how Vaultify starts at login: {error}");
                 self.toast_error(gettext(
                     self.locale,
-                    "Couldn't change how Spotifast starts with your computer.",
+                    "Couldn't change how Vaultify starts with your computer.",
                 ));
                 // Show what the system really has.
                 self.autostart_wanted = None;
@@ -3585,7 +3585,7 @@ impl App {
                             if manual || self.update.as_ref() != Some(&notice) {
                                 self.toast(
                                     // Translators: {version} is a version number such as 1.4.0.
-                                    gettext(self.locale, "Spotifast {version} is available")
+                                    gettext(self.locale, "Vaultify {version} is available")
                                         .replace("{version}", &notice.version.to_string()),
                                 );
                             }
@@ -3596,7 +3596,7 @@ impl App {
                         Ok(None) => {
                             self.update = None;
                             if manual {
-                                self.toast(gettext(self.locale, "Spotifast is up to date"));
+                                self.toast(gettext(self.locale, "Vaultify is up to date"));
                             } else {
                                 log::debug!("this is the newest release");
                             }
@@ -3679,7 +3679,7 @@ impl App {
             }
             Update::UpdateReady(version) => self.soloist_update = Some(version),
             Update::UpdateFailed => self.toast_error(gettext(self.locale, "Soloist could not download its renewal. It will retry tomorrow; the current build is still installed.")),
-            Update::RolledBack => self.toast(gettext(self.locale, "Spotify's new Soloist build kept crashing on this computer, so Spotifast went back to the previous one.")),
+            Update::RolledBack => self.toast(gettext(self.locale, "Spotify's new Soloist build kept crashing on this computer, so Vaultify went back to the previous one.")),
             Update::Stream(Some(stream)) => {
                 self.soloist_streams.retain(|kept| kept.uri != stream.uri);
                 self.soloist_streams.push(stream);
@@ -3690,9 +3690,9 @@ impl App {
             Update::Stream(None) => self.soloist_streams.clear(),
             Update::KeyNotKept => {
                 let message = if crate::credentials::sealed_by_portal() {
-                    gettext(self.locale, "Soloist will use this key until Spotifast quits, but can't save it: no Secret portal backend answered. Enable one, such as GNOME Keyring or KWallet, to keep the key.")
+                    gettext(self.locale, "Soloist will use this key until Vaultify quits, but can't save it: no Secret portal backend answered. Enable one, such as GNOME Keyring or KWallet, to keep the key.")
                 } else {
-                    gettext(self.locale, "Soloist will use this key until Spotifast quits, but can't save it: the system credential store is unavailable. Unlock or enable it to keep the key.")
+                    gettext(self.locale, "Soloist will use this key until Vaultify quits, but can't save it: the system credential store is unavailable. Unlock or enable it to keep the key.")
                 };
                 self.toast_error(message);
             }
@@ -5480,6 +5480,7 @@ impl App {
     /// skin, whose panel has it; not on a trip to full screen from a skin,
     /// which took it along; and not while MilkDrop is behind the lyrics. One
     /// child draws at a time, and the window comes back when that ends.
+    #[cfg(feature = "milkdrop")]
     fn plain_milkdrop_wanted(&self) -> bool {
         self.settings.milkdrop_open
             && !self.milkdrop_framed()
@@ -10926,7 +10927,7 @@ impl App {
                 self.pending_link = None;
                 self.toast_error(gettext(
                     self.locale,
-                    "Spotifast cannot open this kind of Spotify link",
+                    "Vaultify cannot open this kind of Spotify link",
                 ));
             }
         }
@@ -16939,9 +16940,9 @@ impl App {
     /// Keeps the current track in the window and taskbar title (#94).
     fn sync_window_title(&mut self, ctx: &egui::Context) {
         let title = match self.now_playing().filter(|now| now.playing) {
-            Some(now) if now.subtitle.is_empty() => format!("{} - Spotifast", now.title),
+            Some(now) if now.subtitle.is_empty() => format!("{} - Vaultify", now.title),
             Some(now) => format!("{} - {}", now.subtitle, now.title),
-            None => "Spotifast".to_string(),
+            None => "Vaultify".to_string(),
         };
         if title != self.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -26795,7 +26796,7 @@ mod tests {
         let toast = app.toasts.last().expect("a notice");
         assert_eq!(toast.kind, ToastKind::Error);
         assert!(
-            toast.message.contains("until Spotifast quits"),
+            toast.message.contains("until Vaultify quits"),
             "{}",
             toast.message
         );
@@ -26896,20 +26897,20 @@ mod tests {
     fn soloist_binding_requires_one_exact_device_in_the_signed_in_account() {
         let mut app = test_app("soloist-bind");
         app.soloist_status = crate::soloist::Status::Ready {
-            name: "Spotifast Soloist (specific)".into(),
+            name: "Vaultify Soloist (specific)".into(),
             version: "test".into(),
             expires: u64::MAX,
         };
         app.devices = vec![Device {
             id: Some("unrelated".into()),
-            name: "Spotifast Soloist".into(),
+            name: "Vaultify Soloist".into(),
             ..Default::default()
         }];
         app.bind_soloist_device();
         assert!(app.soloist_device_id.is_none());
         let own = Device {
             id: Some("own".into()),
-            name: "Spotifast Soloist (specific)".into(),
+            name: "Vaultify Soloist (specific)".into(),
             ..Default::default()
         };
         app.devices.push(own.clone());
@@ -32749,7 +32750,7 @@ mod tests {
         assert_eq!(app.update, None);
         assert_eq!(
             app.toasts.last().map(|toast| toast.message.as_str()),
-            Some("Spotifast is up to date")
+            Some("Vaultify is up to date")
         );
 
         app.toasts.clear();
@@ -32972,7 +32973,7 @@ mod tests {
         );
         assert_eq!(
             app.toasts.last().map(|toast| toast.message.as_str()),
-            Some("Spotifast 1.2.3 is available")
+            Some("Vaultify 1.2.3 is available")
         );
     }
 
@@ -39395,7 +39396,7 @@ mod tests {
                 "unknown",
                 // Local playback is this computer, which Spotify has not
                 // named because it is not a remote device.
-                "Spotifast",
+                "Vaultify",
             ]
         );
         // No devices seen yet is an empty array, not an empty string, so a

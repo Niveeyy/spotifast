@@ -3714,6 +3714,8 @@ pub fn switch(ui: &mut Ui, _palette: &Palette, label: &str, on: &mut bool) -> eg
 
 /// The author's website, linked from the credit line.
 pub const AUTHOR_URL: &str = "https://paolino.me";
+/// The fork repository, linked from the fork credit line.
+pub const FORK_URL: &str = "https://github.com/Niveeyy/spotifast";
 
 /// "Built with love by Carmine Paolino", with the name linking to
 /// [`AUTHOR_URL`]. Returns whether the name was clicked.
@@ -3728,6 +3730,26 @@ pub fn credit(ui: &mut Ui, palette: &Palette, locale: Locale) -> bool {
         theme::text(ui, before, theme::regular(13.0), palette.secondary);
         clicked = theme::link(ui, "Carmine Paolino", theme::medium(13.0), palette.text)
             .on_hover_text(AUTHOR_URL)
+            .clicked();
+        if !after.is_empty() {
+            theme::text(ui, after, theme::regular(13.0), palette.secondary);
+        }
+    });
+    clicked
+}
+
+/// "Vaultify fork of Spotifast by Niveeyy", with the name linking to
+/// [`FORK_URL`]. Returns whether the name was clicked.
+pub fn fork_credit(ui: &mut Ui, palette: &Palette, locale: Locale) -> bool {
+    // Translators: {name} is replaced by the fork maintainer's name, shown as a link.
+    let sentence = gettext(locale, "Vaultify fork of Spotifast by {name}");
+    let (before, after) = sentence.split_once("{name}").unwrap_or((&sentence, ""));
+    let mut clicked = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        theme::text(ui, before, theme::regular(13.0), palette.secondary);
+        clicked = theme::link(ui, "Niveeyy", theme::medium(13.0), palette.text)
+            .on_hover_text(FORK_URL)
             .clicked();
         if !after.is_empty() {
             theme::text(ui, after, theme::regular(13.0), palette.secondary);

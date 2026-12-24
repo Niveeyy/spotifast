@@ -13,7 +13,6 @@ use egui::{
 };
 
 use crate::app::App;
-use crate::i18n::gettext;
 use crate::model::Action;
 use crate::settings::VisMode;
 use crate::skin::wmp::Box2;
