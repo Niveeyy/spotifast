@@ -277,8 +277,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                             Some(year) => format!("{year} • {count_label}"),
                             None => count_label,
                         };
-                        let context_here = app.playing_context_uri().as_deref()
-                            == Some(local_album.uri.as_str());
+                        let context_here =
+                            app.playing_context_uri().as_deref() == Some(local_album.uri.as_str());
                         let playing_here = context_here && app.believed_playing();
                         let card = widgets::card(
                             ui,
@@ -318,10 +318,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     .collect::<Vec<_>>()
                     .into();
                 let context = RowContext::Uris(Arc::clone(&uris));
-                let items: Vec<PlayableItem> = local_singles
-                    .into_iter()
-                    .map(PlayableItem::Track)
-                    .collect();
+                let items: Vec<PlayableItem> =
+                    local_singles.into_iter().map(PlayableItem::Track).collect();
                 for (index, item) in items.iter().enumerate() {
                     widgets::track_row(
                         ui,

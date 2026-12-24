@@ -429,7 +429,11 @@ impl LocalLibraryIndex {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                 })
-                .or_else(|| group_tracks.iter().find_map(|t| t.artists.first().map(String::as_str)))
+                .or_else(|| {
+                    group_tracks
+                        .iter()
+                        .find_map(|t| t.artists.first().map(String::as_str))
+                })
                 .unwrap_or_default()
                 .to_string();
             let mut artist_names = split_artists(&album_artist);
@@ -446,11 +450,7 @@ impl LocalLibraryIndex {
                     let key = artist.to_lowercase();
                     if artist_seen.insert(key.clone()) {
                         // Track-level featured artists link to the album on their artist page.
-                        index
-                            .artist_albums
-                            .entry(key)
-                            .or_default()
-                            .push(id.clone());
+                        index.artist_albums.entry(key).or_default().push(id.clone());
                     }
                 }
             }
@@ -630,9 +630,11 @@ fn read_track_meta_uncached(path: &Path) -> Option<LocalTrackMeta> {
                 Some(StandardTagKey::TrackNumber) if track_number.is_none() => {
                     track_number = parse_disc_or_track_num(&value);
                 }
-                Some(StandardTagKey::Date | StandardTagKey::OriginalDate | StandardTagKey::ReleaseDate)
-                    if year.is_none() =>
-                {
+                Some(
+                    StandardTagKey::Date
+                    | StandardTagKey::OriginalDate
+                    | StandardTagKey::ReleaseDate,
+                ) if year.is_none() => {
                     year = parse_year(&value);
                 }
                 _ => {
@@ -1997,10 +1999,42 @@ mod tests {
         };
 
         let tracks = vec![
-            make("Track 2", "Kanye West feat. Jay-Z", Some("Kanye West"), Some("My Album"), Some(1), Some(2), Some("2010")),
-            make("Track 1", "Kanye West", Some("Kanye West"), Some("My Album"), Some(1), Some(1), Some("2010")),
-            make("Disc 2 Track 1", "Kanye West", Some("Kanye West"), Some("My Album"), Some(2), Some(1), Some("2010")),
-            make("Loose Single", "Tyler, The Creator", None, None, None, None, None),
+            make(
+                "Track 2",
+                "Kanye West feat. Jay-Z",
+                Some("Kanye West"),
+                Some("My Album"),
+                Some(1),
+                Some(2),
+                Some("2010"),
+            ),
+            make(
+                "Track 1",
+                "Kanye West",
+                Some("Kanye West"),
+                Some("My Album"),
+                Some(1),
+                Some(1),
+                Some("2010"),
+            ),
+            make(
+                "Disc 2 Track 1",
+                "Kanye West",
+                Some("Kanye West"),
+                Some("My Album"),
+                Some(2),
+                Some(1),
+                Some("2010"),
+            ),
+            make(
+                "Loose Single",
+                "Tyler, The Creator",
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
         ];
         let index = LocalLibraryIndex::build(tracks);
         assert_eq!(index.albums.len(), 1);
@@ -2008,10 +2042,7 @@ mod tests {
         let titles: Vec<&str> = album.tracks.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, vec!["Track 1", "Track 2", "Disc 2 Track 1"]);
         // Album appears under both Kanye West and featured artist Jay-Z.
-        assert_eq!(
-            index.artist_albums.get("kanye west").map(Vec::len),
-            Some(1)
-        );
+        assert_eq!(index.artist_albums.get("kanye west").map(Vec::len), Some(1));
         assert_eq!(index.artist_albums.get("jay-z").map(Vec::len), Some(1));
         // Loose single without album tag stays separate under full protected artist name.
         assert_eq!(

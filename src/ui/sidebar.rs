@@ -616,12 +616,7 @@ fn paint_grid_art_mask(app: &App, ui: &egui::Ui, rect: Rect) {
         pos2(ui.max_rect().left(), rect.bottom() - 64.0),
         pos2(ui.max_rect().right(), rect.bottom()),
     );
-    super::widgets::paint_vertical_gradient(
-        ui,
-        bottom_fade_rect,
-        egui::Color32::TRANSPARENT,
-        fill,
-    );
+    super::widgets::paint_vertical_gradient(ui, bottom_fade_rect, egui::Color32::TRANSPARENT, fill);
     ui.painter().rect_filled(
         Rect::from_min_max(
             pos2(ui.max_rect().left(), rect.bottom()),

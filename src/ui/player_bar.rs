@@ -97,8 +97,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 palette.outline
             };
-            ui.painter()
-                .hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, line_color));
+            ui.painter().hline(
+                rect.x_range(),
+                rect.top() + 0.5,
+                egui::Stroke::new(1.0, line_color),
+            );
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -643,7 +646,11 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             } else {
                 let first_id = display_artists.iter().find_map(|a| a.id.as_ref());
                 let first_local = is_local_track
-                    .then(|| display_artists.iter().find(|a| !app.local_artist_missing(&a.name)))
+                    .then(|| {
+                        display_artists
+                            .iter()
+                            .find(|a| !app.local_artist_missing(&a.name))
+                    })
                     .flatten();
                 let response = if first_id.is_some() || first_local.is_some() {
                     theme::link(ui, &joined, theme::regular(12.0), palette.secondary)

@@ -2380,7 +2380,10 @@ fn album_link(ui: &mut impl Flow, app: &mut App, row: &TrackRow<'_>, look: &RowL
         app.local_album_id(&track.uri)
     };
     if let Some(id) = target_id {
-        if ui.link(&album.name, theme::regular(13.0), subtitle_color).clicked() {
+        if ui
+            .link(&album.name, theme::regular(13.0), subtitle_color)
+            .clicked()
+        {
             app.actions.push(Action::Open(Page::Album(id)));
         }
     } else {

@@ -66,11 +66,11 @@ fn find_ui_family(wanted: &[&str]) -> Option<[UiFace; 4]> {
             };
             let faces: Vec<(u32, skrifa::FontRef)> = match skrifa::raw::FileRef::new(&map) {
                 Ok(skrifa::raw::FileRef::Font(font)) => vec![(0, font)],
-                Ok(skrifa::raw::FileRef::Collection(collection)) => (0..collection
-                    .len()
-                    .min(MAX_FACES))
-                    .filter_map(|index| collection.get(index).ok().map(|font| (index, font)))
-                    .collect(),
+                Ok(skrifa::raw::FileRef::Collection(collection)) => {
+                    (0..collection.len().min(MAX_FACES))
+                        .filter_map(|index| collection.get(index).ok().map(|font| (index, font)))
+                        .collect()
+                }
                 Err(_) => return,
             };
             for (index, font) in faces {

@@ -188,11 +188,8 @@ impl Palette {
             const DARK_MAX_LUM: f32 = 0.075;
             if lum > DARK_MAX_LUM {
                 let scale = DARK_MAX_LUM / lum.max(f32::EPSILON);
-                mixed = egui::Rgba::from_rgb(
-                    mixed.r() * scale,
-                    mixed.g() * scale,
-                    mixed.b() * scale,
-                );
+                mixed =
+                    egui::Rgba::from_rgb(mixed.r() * scale, mixed.g() * scale, mixed.b() * scale);
             }
         } else {
             const LIGHT_MIN_LUM: f32 = 0.68;
@@ -1766,7 +1763,10 @@ pub(crate) mod tests {
             let family = &fonts.families[&weight.family()];
             assert_eq!(
                 family[..2],
-                [format!("ui-primary-{}", weight.name()), "noto_emoji".to_owned()],
+                [
+                    format!("ui-primary-{}", weight.name()),
+                    "noto_emoji".to_owned()
+                ],
                 "{weight:?}"
             );
         }
@@ -1995,12 +1995,28 @@ pub(crate) mod tests {
             [255, 255, 255],
         ] {
             for stop in dark.client_gradient(Some(&[cover])) {
-                assert_eq!(stop.r(), stop.g(), "dark stop not neutral for {cover:?}: {stop:?}");
-                assert_eq!(stop.g(), stop.b(), "dark stop not neutral for {cover:?}: {stop:?}");
+                assert_eq!(
+                    stop.r(),
+                    stop.g(),
+                    "dark stop not neutral for {cover:?}: {stop:?}"
+                );
+                assert_eq!(
+                    stop.g(),
+                    stop.b(),
+                    "dark stop not neutral for {cover:?}: {stop:?}"
+                );
             }
             for stop in light.client_gradient(Some(&[cover])) {
-                assert_eq!(stop.r(), stop.g(), "light stop not neutral for {cover:?}: {stop:?}");
-                assert_eq!(stop.g(), stop.b(), "light stop not neutral for {cover:?}: {stop:?}");
+                assert_eq!(
+                    stop.r(),
+                    stop.g(),
+                    "light stop not neutral for {cover:?}: {stop:?}"
+                );
+                assert_eq!(
+                    stop.g(),
+                    stop.b(),
+                    "light stop not neutral for {cover:?}: {stop:?}"
+                );
             }
         }
         // Panel overlays when gradient is active must also be neutral.
@@ -2023,7 +2039,10 @@ pub(crate) mod tests {
                 "red cover must stay warm, not shift blue-purple: {stop:?}"
             );
         }
-        assert_ne!(stops[0], stops[2], "gradient must vary smoothly across corners");
+        assert_ne!(
+            stops[0], stops[2],
+            "gradient must vary smoothly across corners"
+        );
     }
 
     #[test]

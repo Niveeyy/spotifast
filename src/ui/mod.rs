@@ -747,10 +747,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 fn ease_client_gradient(ctx: &Context, target: [Color32; 4]) -> [Color32; 4] {
     let id = Id::unique(CLIENT_GRADIENT_ID);
     let now = ctx.input(|input| input.time);
-    let duration = f64::from(crate::motion::seconds(
-        ctx,
-        CLIENT_GRADIENT_DURATION as f32,
-    ));
+    let duration = f64::from(crate::motion::seconds(ctx, CLIENT_GRADIENT_DURATION as f32));
     let mut anim = ctx
         .data(|data| data.get_temp::<GradientAnim>(id))
         .unwrap_or(GradientAnim {

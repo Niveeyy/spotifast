@@ -13871,14 +13871,11 @@ impl App {
             })
             .or_else(|| {
                 self.artist_pages.values().find_map(|page| {
-                    page.artist
-                        .get()
-                        .filter(|a| matches(a))
-                        .or_else(|| {
-                            page.related
-                                .get()
-                                .and_then(|list| list.iter().find(|a| matches(a)))
-                        })
+                    page.artist.get().filter(|a| matches(a)).or_else(|| {
+                        page.related
+                            .get()
+                            .and_then(|list| list.iter().find(|a| matches(a)))
+                    })
                 })
             })
             .map(|a| a.id.clone())
