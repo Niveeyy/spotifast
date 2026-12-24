@@ -15,6 +15,7 @@ env:
 
 jobs:
   windows-x64:
+    if: false
     name: build and package (x86_64-pc-windows-msvc)
     runs-on: windows-latest
     steps:
@@ -131,6 +132,7 @@ jobs:
           if-no-files-found: error
 
   linux-x64:
+    if: false
     name: build and package (x86_64-unknown-linux-gnu)
     runs-on: ubuntu-24.04
     steps:
@@ -174,8 +176,11 @@ jobs:
 
   macos:
     name: macOS universal app
-    if: false
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -201,7 +206,7 @@ jobs:
           cp "$RUNNER_TEMP"/macos/packages/macos-universal/dmg/*.dmg dist/
       - uses: actions/upload-artifact@v7
         with:
-          name: macos
+          name: macos-${{ matrix.os }}
           path: dist/*.dmg
           if-no-files-found: error
 
