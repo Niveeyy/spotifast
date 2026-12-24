@@ -2961,6 +2961,14 @@ msgstr "Hier staat nog niets"
 msgid "Added songs appear here."
 msgstr "Toegevoegde nummers verschijnen hier."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Laatst afgespeelde playlist"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Playlist openen"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "Je topnummers"

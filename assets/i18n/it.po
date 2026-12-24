@@ -2968,6 +2968,14 @@ msgstr "Ancora niente qui"
 msgid "Added songs appear here."
 msgstr "I brani che aggiungi appaiono qui."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Ultima playlist riprodotta"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Apri playlist"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "I tuoi brani più ascoltati"

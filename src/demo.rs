@@ -2134,6 +2134,8 @@ mod tests {
         populate(&mut app);
         // These frames never advance the clock or take pictures.
         app.reveal_theme_changes = false;
+        // Many of these tests work in the sidebar, which starts hidden.
+        app.settings.sidebar_visible = true;
         (ctx, app)
     }
 
@@ -2365,6 +2367,25 @@ mod tests {
             "opening the countdown does not play"
         );
         app.backend.shutdown();
+    }
+
+    /// The sidebar's own control, where a tab above the page has the same name.
+    fn sidebar_node(
+        app: &App,
+        tree: &egui::accesskit::TreeUpdate,
+        label: &str,
+    ) -> egui::accesskit::NodeId {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button
+                    && node.label() == Some(label)
+                    && node
+                        .bounds()
+                        .is_some_and(|rect| rect.x1 <= f64::from(app.settings.sidebar_width))
+            })
+            .unwrap_or_else(|| panic!("missing {label} in the sidebar"))
+            .0
     }
 
     fn accessible_node(
@@ -2682,7 +2703,7 @@ mod tests {
                 .iter()
                 .any(|(_, node)| node.label() == Some("Discover Weekly"))
         );
-        let albums = accessible_node(&tree, "Albums", Role::Button);
+        let albums = sidebar_node(&app, &tree, "Albums");
         accessible_frame(
             &ctx,
             &mut app,
@@ -2695,7 +2716,7 @@ mod tests {
                 .iter()
                 .any(|(_, node)| node.label() == Some("By You"))
         );
-        let playlists = accessible_node(&tree, "Playlists", Role::Button);
+        let playlists = sidebar_node(&app, &tree, "Playlists");
         accessible_frame(
             &ctx,
             &mut app,
@@ -2725,8 +2746,8 @@ mod tests {
             app.locale = locale;
             accessible_frame(&ctx, &mut app, vec![]);
             let tree = accessible_frame(&ctx, &mut app, vec![]);
-            let home = accessible_node(&tree, &gettext(locale, "Home"), Role::Button);
-            let search = accessible_node(&tree, &gettext(locale, "Search"), Role::Button);
+            let home = sidebar_node(&app, &tree, &gettext(locale, "Home"));
+            let search = sidebar_node(&app, &tree, &gettext(locale, "Search"));
             accessible_node(&tree, &gettext(locale, "Create a playlist"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Albums"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Artists"), Role::Button);
@@ -3387,7 +3408,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(1280.0, 2200.0),
+                        egui::vec2(1280.0, 3000.0),
                     )),
                     events,
                     ..Default::default()
@@ -6717,7 +6738,7 @@ mod tests {
         events: Vec<egui::Event>,
         view: fn(&mut App, &mut egui::Ui),
     ) -> Vec<(String, egui::Rect)> {
-        view_frame_sized(ctx, app, events, view, egui::vec2(1280.0, 2200.0))
+        view_frame_sized(ctx, app, events, view, egui::vec2(1280.0, 3000.0))
     }
 
     fn view_frame_sized(
@@ -8086,11 +8107,16 @@ mod tests {
         }
         let text = view_frame(ctx, app, vec![], view);
         // Drawing may request page metadata, independently of the menu gesture.
-        app.actions
-            .retain(|action| !matches!(action, Action::RequestPlayCounts(_)));
+        app.actions.retain(|action| {
+            !matches!(
+                action,
+                Action::RequestPlayCounts(_) | Action::PrepareTint(_)
+            )
+        });
         assert!(
             app.actions.is_empty(),
-            "right-click must not navigate or play"
+            "right-click must not navigate or play: {:?}",
+            app.actions
         );
         for label in labels {
             assert!(
@@ -8158,7 +8184,10 @@ mod tests {
                 if let Page::Artist(id) = app.page().clone() {
                     crate::ui::artist::show(app, ui, &id);
                 } else {
-                    crate::ui::library::show(app, ui, app.page().clone());
+                    let shelf = crate::ui::sidebar::page_shelf(app.page()).expect("a shelf");
+                    let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                    app.settings.sidebar_grid = true;
+                    crate::ui::sidebar::page(app, ui, shelf, area);
                 }
             }
             check_card_menu(&mut app, &ctx, view, section, &title, &uri, &labels);
@@ -8289,7 +8318,7 @@ mod tests {
             app.settings.home = serde_json::from_str(&format!(
                 r#"{{"made_for_you":{{"visible":{made_for_you}}},"recommendations":{{"visible":{recommendations}}}}}"#
             )).unwrap();
-            let size = egui::vec2(1280.0, 3200.0);
+            let size = egui::vec2(1280.0, 4600.0);
             view_frame_sized(&ctx, &mut app, vec![], view, size);
             let text = view_frame_sized(&ctx, &mut app, vec![], view, size);
             for (label, expected) in [
@@ -8337,6 +8366,105 @@ mod tests {
                 text.iter().map(|(text, _)| text).collect::<Vec<_>>()
             );
         }
+        app.backend.shutdown();
+    }
+
+    /// The tabs open the library's shelves as pages, and light up for what
+    /// was opened out of them, with no sidebar beside the page.
+    #[test]
+    fn the_tabs_open_the_library_as_pages() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("library-tabs");
+        app.settings.sidebar_visible = false;
+        for (label, page) in [
+            ("Playlists", Page::Playlists),
+            ("Albums", Page::Albums),
+            ("Artists", Page::Artists),
+            ("Podcasts", Page::Podcasts),
+            ("Home", Page::Home),
+        ] {
+            app.library.filter = "left over".into();
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let tab = accessible_node(&tree, label, Role::Button);
+            accessible_frame(
+                &ctx,
+                &mut app,
+                vec![accessible_action(tab, AccessibleAction::Click, None)],
+            );
+            assert_eq!(app.page(), &page);
+            assert!(app.library.filter.is_empty(), "{label} opens unfiltered");
+        }
+        app.open(Page::Playlists);
+        for grid in [false, true] {
+            app.settings.sidebar_grid = grid;
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            for row in ["Liked Songs", "Late night focus"] {
+                accessible_node(&tree, row, Role::Button);
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    /// Home previews the playlist music last came from, asks for its songs
+    /// once, and falls back on Liked Songs.
+    #[test]
+    fn home_previews_the_last_played_playlist() {
+        let (ctx, mut app) = accessible_app("home-last-playlist");
+        let view = crate::ui::home::show;
+        let playing = app.playing_context_uri().expect("a playing playlist");
+        let id = playing
+            .strip_prefix("spotify:playlist:")
+            .unwrap()
+            .to_owned();
+        view_frame(&ctx, &mut app, vec![], view);
+        let text = view_frame(&ctx, &mut app, vec![], view);
+        let heading = text
+            .iter()
+            .find(|(text, _)| text == "Last played playlist")
+            .expect("the section")
+            .1;
+        let below = |text: &[(String, egui::Rect)], wanted: &str| {
+            text.iter()
+                .any(|(text, rect)| text == wanted && rect.top() > heading.top())
+        };
+        let name = app.known_playlist(&id).unwrap().name.clone();
+        assert!(below(&text, &name));
+        let first = app.playlist_pages[&id].items.items[0]
+            .playable()
+            .unwrap()
+            .name()
+            .to_owned();
+        assert!(below(&text, &first));
+        let prepares = |app: &App| {
+            app.actions
+                .iter()
+                .filter(|action| matches!(action, Action::Prepare(_)))
+                .count()
+        };
+        assert_eq!(prepares(&app), 0, "loaded songs are not asked for again");
+
+        app.playlist_pages.remove(&id);
+        app.actions.clear();
+        view_frame(&ctx, &mut app, vec![], view);
+        assert!(app.actions.iter().any(
+            |action| matches!(action, Action::Prepare(Page::Playlist(wanted)) if *wanted == id)
+        ));
+
+        app.remote = None;
+        app.resume_context = None;
+        app.home.recently_played = Loadable::Loaded(Vec::new());
+        let text = view_frame(&ctx, &mut app, vec![], view);
+        let heading = text
+            .iter()
+            .find(|(text, _)| text == "Last played playlist")
+            .expect("the section")
+            .1;
+        assert!(
+            text.iter()
+                .any(|(text, rect)| text == "Liked Songs" && rect.top() > heading.top())
+        );
         app.backend.shutdown();
     }
 
@@ -10603,6 +10731,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.library
             .playlists
             .get_mut()
@@ -12121,6 +12250,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.pinned_contexts =
             vec!["spotify:playlist:pl2".into(), "spotify:playlist:pl4".into()];
         for _ in 0..3 {
@@ -12200,6 +12330,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         assert!(app.settings.pinned_contexts.is_empty());
         assert!(app.settings.sidebar_order.is_empty());
         for _ in 0..3 {
@@ -13304,6 +13435,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
 
         // Use the button's actual bounds: the header can gain controls
         // without changing which button this pointer test exercises.

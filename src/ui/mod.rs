@@ -334,7 +334,14 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             let page = app.page().clone();
             let overview = matches!(
                 page,
-                Page::Home | Page::Search | Page::Settings | Page::Queue
+                Page::Home
+                    | Page::Search
+                    | Page::Settings
+                    | Page::Queue
+                    | Page::Playlists
+                    | Page::Albums
+                    | Page::Artists
+                    | Page::Podcasts
             );
             // The wash belongs to the page's hero, so it scrolls away with
             // it. The page's offset is known once it has been laid out, so
@@ -376,44 +383,51 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             if let Some((_, offset)) = app.restore_scroll.take().filter(|(at, _)| *at == page_key) {
                 area = area.vertical_scroll_offset(offset);
             }
-            let scroll = crate::autoscroll::show(
-                ui,
-                ("page", &page_key),
-                area,
-                egui::Vec2b::new(false, true),
-                |ui| {
-                    Frame::new()
-                        .inner_margin(Margin {
-                            left: widgets::PAGE_PADDING as i8,
-                            right: widgets::PAGE_PADDING as i8,
-                            top: 4,
-                            bottom: 48,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            match page {
-                                Page::Home => home::show(app, ui),
-                                Page::TopSongs => collection::top_songs(app, ui),
-                                Page::NewReleases => new_releases::page(app, ui),
-                                Page::Search => search::show(app, ui),
-                                Page::LikedSongs => collection::liked(app, ui),
-                                Page::Albums | Page::Artists | Page::Podcasts | Page::Episodes => {
-                                    library::show(app, ui, page)
+            let scroll = if let Some(shelf) = sidebar::page_shelf(&page) {
+                sidebar::page(app, ui, shelf, area)
+            } else {
+                crate::autoscroll::show(
+                    ui,
+                    ("page", &page_key),
+                    area,
+                    egui::Vec2b::new(false, true),
+                    |ui| {
+                        Frame::new()
+                            .inner_margin(Margin {
+                                left: widgets::PAGE_PADDING as i8,
+                                right: widgets::PAGE_PADDING as i8,
+                                top: 4,
+                                bottom: 48,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                match page {
+                                    Page::Home => home::show(app, ui),
+                                    Page::TopSongs => collection::top_songs(app, ui),
+                                    Page::NewReleases => new_releases::page(app, ui),
+                                    Page::Search => search::show(app, ui),
+                                    Page::LikedSongs => collection::liked(app, ui),
+                                    Page::Episodes => library::show(app, ui),
+                                    // Drawn above, with scroll areas of their own.
+                                    Page::Playlists
+                                    | Page::Albums
+                                    | Page::Artists
+                                    | Page::Podcasts => {}
+                                    Page::Playlist(id) => collection::playlist(app, ui, &id),
+                                    Page::Album(id) => collection::album(app, ui, &id),
+                                    Page::Artist(id) => artist::show(app, ui, &id),
+                                    Page::Show(id) => show::show(app, ui, &id),
+                                    Page::Radio(seed) => radio::radio(app, ui, &seed),
+                                    Page::Queue => queue::page(app, ui),
+                                    Page::Settings => settings::show(app, ui),
                                 }
-                                Page::Playlist(id) => collection::playlist(app, ui, &id),
-                                Page::Album(id) => collection::album(app, ui, &id),
-                                Page::Artist(id) => artist::show(app, ui, &id),
-                                Page::Show(id) => show::show(app, ui, &id),
-                                Page::Radio(seed) => radio::radio(app, ui, &seed),
-                                Page::Queue => queue::page(app, ui),
-                                Page::Settings => settings::show(app, ui),
-                            }
-                        });
-                    if app.dialog.is_none() && !app.show_devices {
-                        keys::scroll_page(ui);
-                    }
-                },
-            );
+                            });
+                        if app.dialog.is_none() && !app.show_devices {
+                            keys::scroll_page(ui);
+                        }
+                    },
+                )
+            };
             app.page_scroll = Some((page_key, scroll.state.clamped_offset().y));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(scrolled_id, scroll.state.clamped_offset().y));

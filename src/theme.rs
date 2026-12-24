@@ -248,6 +248,25 @@ impl Palette {
         }
     }
 
+    /// The panel each of Home's sections sits on: a shade darker than the
+    /// page, letting the cover's gradient through.
+    pub fn section_fill(&self) -> Color32 {
+        Color32::from_black_alpha(if self.dark { 77 } else { 12 })
+    }
+
+    /// A tile on a section's panel, at rest and under the pointer. Over the
+    /// gradient it only lightens what shows through.
+    pub fn section_tile(&self, gradient_active: bool, hovered: bool) -> Color32 {
+        match (gradient_active, self.dark, hovered) {
+            (true, true, false) => Color32::from_white_alpha(18),
+            (true, true, true) => Color32::from_white_alpha(34),
+            (true, false, false) => Color32::from_white_alpha(150),
+            (true, false, true) => Color32::from_white_alpha(210),
+            (false, _, false) => self.surface,
+            (false, _, true) => self.surface_hover,
+        }
+    }
+
     /// Slightly stronger neutral backing for the player bar so controls pop clearly.
     pub fn player_bar_fill(&self, gradient_active: bool) -> Color32 {
         if !gradient_active {

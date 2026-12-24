@@ -2945,6 +2945,14 @@ msgstr "まだ何もありません"
 msgid "Added songs appear here."
 msgstr "追加した曲がここに表示されます。"
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "最後に再生したプレイリスト"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "プレイリストを開く"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "あなたのトップソング"

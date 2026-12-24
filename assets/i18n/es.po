@@ -2967,6 +2967,14 @@ msgstr "Todavía no hay nada"
 msgid "Added songs appear here."
 msgstr "Las canciones que añadas aparecen aquí."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Última playlist reproducida"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Abrir playlist"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "Tus canciones más escuchadas"

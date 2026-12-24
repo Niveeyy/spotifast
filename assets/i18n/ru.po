@@ -2970,6 +2970,14 @@ msgstr "Здесь пока ничего нет"
 msgid "Added songs appear here."
 msgstr "Здесь появятся добавленные треки."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Последний плейлист"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Открыть плейлист"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "Твои топ-треки"

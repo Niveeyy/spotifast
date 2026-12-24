@@ -4048,7 +4048,8 @@ impl App {
                     self.load_new_release_page(true);
                 }
             }
-            Page::Search => {}
+            // The playlists load at sign-in and settle on their own.
+            Page::Search | Page::Playlists => {}
             Page::LikedSongs => {
                 if !self.liked_songs.cache_checked {
                     self.ensure_liked_songs();
@@ -7073,7 +7074,8 @@ impl App {
                     self.load_new_release_page(false);
                 }
             }
-            Page::Search => {}
+            // The playlists load at sign-in and settle on their own.
+            Page::Search | Page::Playlists => {}
             Page::LikedSongs => self.ensure_liked_songs(),
             Page::Albums => {
                 if self.network_reachable && !self.library.albums.loaded_once {
@@ -7736,6 +7738,7 @@ impl App {
                 }
             }
             Page::Search => self.load_more_search(),
+            Page::Playlists => {}
             _ => {}
         }
     }
@@ -7905,6 +7908,10 @@ impl App {
             }
             Page::LikedSongs => {
                 self.refresh_liked_songs();
+                return;
+            }
+            Page::Playlists => {
+                self.load_playlists();
                 return;
             }
             Page::Albums => self.library.albums.reset(),
@@ -15280,6 +15287,7 @@ impl App {
                 }
             }
             Action::LoadMore(page) => self.load_more(page),
+            Action::Prepare(page) => self.ensure_loaded(page),
             Action::LoadWindow { page, position } => self.load_window(page, position),
             Action::RetryWindow(page) => self.retry_window(page),
             Action::LoadMoreRecents => self.load_more_recents(),
@@ -18263,6 +18271,7 @@ mod tests {
         let mut app = test_app("panels-give-way");
         app.attach(&ctx);
         crate::demo::populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.sidebar_width = 400.0;
         app.settings.queue_width = 500.0;
         app.show_queue_panel = true;
@@ -18406,6 +18415,7 @@ mod tests {
         });
         app.attach(&ctx);
         crate::demo::populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.middle_click_autoscroll = chosen;
         app.open(Page::Playlist("pl1".into()));
         app.show_queue_panel = true;

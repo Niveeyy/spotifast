@@ -2929,6 +2929,14 @@ msgstr "Här finns inget än"
 msgid "Added songs appear here."
 msgstr "Tillagda låtar visas här."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Senast spelade spellista"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Öppna spellista"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "Dina topplåtar"

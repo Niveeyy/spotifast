@@ -219,6 +219,17 @@ podcast again instead of reusing the episodes loaded earlier, so new
 episodes appear without restarting Spotifast. The episodes already shown
 stay until the new list arrives.
 
+## Tabs and the library
+
+The tabs above the page open Home and the library's four shelves: Playlists,
+Albums, Artists and Podcasts. Each shelf is a page with its own search, order,
+and a choice of rows or covers. In a narrow window the tabs move to a row of
+their own. Press `Ctrl+B` for the library sidebar as well, for example to drag
+songs onto a playlist.
+
+Home lists the playlist you last played with its first songs. Without one it
+shows Liked Songs.
+
 ## Playing from the sidebar
 
 Double-click a playlist, Liked Songs, album, artist, or podcast row in the
