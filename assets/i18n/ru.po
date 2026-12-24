@@ -696,6 +696,12 @@ msgstr "Очистить"
 msgid "Built with love by {name}"
 msgstr "Сделано с любовью: {name}"
 
+#. Translators: {name} is replaced by the fork maintainer's name, shown as a link.
+#: src/ui/widgets.rs:3748
+#, rust-format
+msgid "Vaultify fork of Spotifast by {name}"
+msgstr "Vaultify, форк Spotifast. Автор: {name}"
+
 #: src/ui/widgets.rs:3788
 msgid "Host"
 msgstr "Хост"
