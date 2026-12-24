@@ -6,6 +6,14 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+  # release.yml runs these checks on the tagged commit and publishes only
+  # when they pass.
+  workflow_call:
+    inputs:
+      release:
+        description: Check everything a release ships, whatever the last push changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +89,7 @@ jobs:
           --event "${{ github.event_name }}"
           --pr "${{ github.event.pull_request.number }}"
           --before "${{ github.event.before }}" --after "${{ github.sha }}"
+          ${{ inputs.release && '--release' || '' }}
 
   quality:
     name: quality
@@ -171,8 +180,18 @@ jobs:
       # from that cache. msvc-dev-cmd sets VCToolsVersion, which puts the
       # compiler version in the key on Windows and nothing elsewhere.
       - uses: jdx/mr-boxington-action@v1
+        if: runner.os != 'macOS' || runner.arch != 'X64'
         with:
           cache-generation: test-v1${{ env.VCToolsVersion && format('-msvc-{0}', env.VCToolsVersion) || '' }}
+      # mbx has no release for Intel Macs, so the mbx commands below run plain
+      # Cargo there, without its cache.
+      - name: Cargo in place of mbx
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mbx-shim"
+          printf '#!/bin/sh\nexec cargo "$@"\n' > "$RUNNER_TEMP/mbx-shim/mbx"
+          chmod +x "$RUNNER_TEMP/mbx-shim/mbx"
+          echo "$RUNNER_TEMP/mbx-shim" >> "$GITHUB_PATH"
       # The demo feature carries the headless render test that lays out every
       # page, panel, and dialog without a display.
       - name: Tests (default features)

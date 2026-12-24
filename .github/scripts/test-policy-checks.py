@@ -265,7 +265,7 @@ class CiScopeTest(unittest.TestCase):
 
     def test_macos_code_adds_macos(self):
         _code, systems = ci_scope.scope("pull_request", ["src/platform/macos.rs"], set())
-        self.assertIn("macos-latest", systems)
+        self.assertIn(ci_scope.MACOS, systems)
         self.assertNotIn("windows-11-arm", systems)
 
     def test_documentation_alone_tests_on_linux(self):
@@ -275,6 +275,11 @@ class CiScopeTest(unittest.TestCase):
 
     def test_an_unreadable_change_runs_everything(self):
         self.assertEqual(ci_scope.scope("pull_request", None, set()), (True, ci_scope.EVERYTHING))
+
+    def test_a_release_is_checked_in_full_even_after_a_documentation_push(self):
+        for paths in [None, ["README.md"], ["src/player.rs"]]:
+            self.assertEqual(ci_scope.scope("push", paths, set(), release=True), (True, ci_scope.RELEASE))
+        self.assertNotIn(ci_scope.MACOS, ci_scope.RELEASE)
 
 
 if __name__ == "__main__":

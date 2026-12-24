@@ -50,6 +50,13 @@ CI requires notes for the current Cargo version, and the release workflow
 publishes that file immediately instead of a generated PR-only summary.
 Verify the notes and their download links after the artifacts are published.
 
+The release workflow runs the main checks (`ci.yml`) on the tagged commit
+beside the builds, and publishes only when both pass. It checks the systems
+the release ships for, so not macOS while `release.yml` publishes no macOS app.
+If a check fails for a reason outside the code, re-run the failed jobs of the
+release run and it continues to publishing. Otherwise fix the code and
+release a new version.
+
 Stable tags run the existing native build jobs first. After binaries and
 `checksums.txt` are published, the shared workflow verifies their hashes,
 builds the configured packages, and attaches them to the GitHub release.
@@ -356,6 +363,9 @@ that changed. The checks fail loudly instead of shipping a wrong string:
   and `.zsync` file for each Linux archive, an AppImage whose embedded string
   is not the expected one, and a `.zsync` file that does not describe its
   AppImage.
+- The release's Linux build runs the AppImage, compares its `--version` with
+  the version being released, and runs `packaging/check-appimage.py` on it
+  before uploading it for publishing.
 - The packaging workflow's AppImage jobs build one from the pinned release
   the same way, run it, read the string back through the runtime's
   `--appimage-updateinformation`, and on release runs check the published
