@@ -22,11 +22,11 @@
 <p><strong>Status: experimental.</strong> Only tested on Windows.</p>
 
 <h2>Build from source</h2>
-<p>There are no downloads for this fork. You need <a href="https://rustup.rs">Rust</a>, <a href="https://git-scm.com">Git</a>, the <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">Visual Studio Build Tools</a> ("Desktop development with C++") and <strong>Spotify Premium</strong>.</p>
-<pre><code>git clone https://github.com/Niveeyy/spotifast.git
-cd spotifast
-cargo +stable build --release --no-default-features --features soloist-native-audio</code></pre>
-<p>Close any other running Spotifast, then start <code>target\release\spotifast.exe</code>. This build leaves out the MilkDrop visualizer.</p>
+## Download
+
+Get the Windows (x64) installer (`.msi`) from [the latest release](https://github.com/Niveeyy/spotifast/releases/latest). The installer is not code-signed, so Windows SmartScreen may show a warning.
+
+Building from source is only needed for development and requires Rust, Git and the Visual Studio Build Tools.
 
 <h2>First start</h2>
 <ol>
