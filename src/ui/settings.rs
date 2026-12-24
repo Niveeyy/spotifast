@@ -2630,7 +2630,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let source_code = gettext(locale, "Source code");
     let about_rows = [
         RowText::new(
-            format!("Spotifast {}", env!("CARGO_PKG_VERSION")),
+            format!("Spotifast {} Niveeyy Fork", env!("CARGO_PKG_VERSION")),
             built_with.clone(),
         ),
         RowText::new(
@@ -2651,6 +2651,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         theme::semibold(15.0),
                         palette.text,
                     );
+                    theme::text(ui, "Niveeyy Fork", theme::regular(13.0), palette.secondary);
                     theme::text(
                         ui,
                         built_with.as_ref(),
