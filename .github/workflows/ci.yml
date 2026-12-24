@@ -180,8 +180,18 @@ jobs:
       # from that cache. msvc-dev-cmd sets VCToolsVersion, which puts the
       # compiler version in the key on Windows and nothing elsewhere.
       - uses: jdx/mr-boxington-action@v1
+        if: runner.os != 'macOS' || runner.arch != 'X64'
         with:
           cache-generation: test-v1${{ env.VCToolsVersion && format('-msvc-{0}', env.VCToolsVersion) || '' }}
+      # mbx has no release for Intel Macs, so the mbx commands below run plain
+      # Cargo there, without its cache.
+      - name: Cargo in place of mbx
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mbx-shim"
+          printf '#!/bin/sh\nexec cargo "$@"\n' > "$RUNNER_TEMP/mbx-shim/mbx"
+          chmod +x "$RUNNER_TEMP/mbx-shim/mbx"
+          echo "$RUNNER_TEMP/mbx-shim" >> "$GITHUB_PATH"
       # The demo feature carries the headless render test that lays out every
       # page, panel, and dialog without a display.
       - name: Tests (default features)
