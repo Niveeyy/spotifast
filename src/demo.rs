@@ -5659,7 +5659,7 @@ mod tests {
 
         // The bar's button is a control: it leaves and comes back, and the
         // backdrop stays out of it.
-        let button = egui::pos2(1280.0 - 16.0 - 15.0, 800.0 - 45.0);
+        let button = egui::pos2(1280.0 - 24.0 - 18.0 - 15.0, PLAYER_TOP + 44.0);
         run(&ctx, &mut app, vec![egui::Event::PointerMoved(button)]);
         run(&ctx, &mut app, pointer_click(button, Primary));
         assert!(app.lyrics_fullscreen.is_none(), "the button leaves");
