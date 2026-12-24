@@ -216,7 +216,7 @@
 
               meta = {
                 description = "Fast native Spotify client with local playback and Spotify Connect";
-                homepage = "https://spotifast.rocks";
+                homepage = "https://github.com/Niveeyy/spotifast";
                 license = pkgs.lib.licenses.mit;
                 mainProgram = "spotifast";
               };
