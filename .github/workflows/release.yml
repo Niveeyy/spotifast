@@ -15,7 +15,6 @@ env:
 
 jobs:
   windows-x64:
-    if: false
     name: build and package (x86_64-pc-windows-msvc)
     runs-on: windows-latest
     steps:
@@ -132,7 +131,6 @@ jobs:
           if-no-files-found: error
 
   linux-x64:
-    if: false
     name: build and package (x86_64-unknown-linux-gnu)
     runs-on: ubuntu-24.04
     steps:
@@ -176,11 +174,9 @@ jobs:
 
   macos:
     name: macOS universal app
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15, macos-15-intel, macos-26-intel]
+    # GitHub often has no free Apple silicon runner for macos-latest and cancels
+    # the job after 15 minutes. The Intel runner builds both architectures too.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
         with:
@@ -206,7 +202,7 @@ jobs:
           cp "$RUNNER_TEMP"/macos/packages/macos-universal/dmg/*.dmg dist/
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-${{ matrix.os }}
+          name: macos
           path: dist/*.dmg
           if-no-files-found: error
 
@@ -220,6 +216,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
+          # Windows and Linux only. This job does not wait for macOS, so the
+          # disk image would otherwise be released only when it finished first.
+          pattern: '*-x64'
           path: dist
           merge-multiple: true
       - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
