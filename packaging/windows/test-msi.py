@@ -38,12 +38,17 @@ spec = importlib.util.spec_from_file_location("build_msi", HERE / "build-msi.py"
 build_msi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build_msi)
 
-IDENTITY = "SpotifastTest" + uuid.uuid4().hex[:8]
+SUFFIX = uuid.uuid4().hex[:8]
+IDENTITY = "SpotifastTest" + SUFFIX
+# What people see, such as the shortcuts. The Inno Setup program names its
+# shortcuts after the identity instead, and the package replaces those.
+DISPLAY_NAME = "VaultifyTest" + SUFFIX
 SCHEME = IDENTITY.lower()
 UPGRADE_CODE = "{%s}" % str(uuid.uuid4()).upper()
 INNO_APP_ID = "{%s}" % str(uuid.uuid4()).upper()
 DEFINES = [
     f"Identity={IDENTITY}",
+    f"DisplayName={DISPLAY_NAME}",
     f"LinkScheme={SCHEME}",
     f"UpgradeCode={UPGRADE_CODE}",
     "ProgramComponent={%s}" % str(uuid.uuid4()).upper(),
@@ -225,8 +230,12 @@ class PackageTest(unittest.TestCase):
             cls.packages[version] = cls.root / f"{IDENTITY}-{version}.msi"
             build_msi.build(cls.payloads[version], cls.packages[version], version, architecture(), DEFINES)
         cls.inno = build_inno_setup(cls.root, cls.payloads[FIRST] / "spotifast.exe") if ISCC else None
-        cls.start_menu = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", f"{IDENTITY}.lnk")
-        cls.desktop = known_folder(0x10) / f"{IDENTITY}.lnk"  # CSIDL_DESKTOPDIRECTORY
+        programs = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")
+        desktop = known_folder(0x10)  # CSIDL_DESKTOPDIRECTORY
+        cls.start_menu = programs / f"{DISPLAY_NAME}.lnk"
+        cls.desktop = desktop / f"{DISPLAY_NAME}.lnk"
+        cls.inno_start_menu = programs / f"{IDENTITY}.lnk"
+        cls.inno_desktop = desktop / f"{IDENTITY}.lnk"
         cls.default_folder = Path(os.environ["LOCALAPPDATA"], "Programs", IDENTITY)
 
     def setUp(self):
@@ -254,7 +263,7 @@ class PackageTest(unittest.TestCase):
         for key in (rf"Software\Classes\{SCHEME}", rf"Software\Classes\{IDENTITY}.spotify", rf"Software\{IDENTITY}", INNO_KEY):
             delete_tree(key)
         delete_value(r"Software\RegisteredApplications", IDENTITY)
-        for shortcut in (self.start_menu, self.desktop):
+        for shortcut in (self.start_menu, self.desktop, self.inno_start_menu, self.inno_desktop):
             shortcut.unlink(missing_ok=True)
 
     def msiexec(self, action, target, **properties):
@@ -323,6 +332,8 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(value(rf"Software\{IDENTITY}\Capabilities\URLAssociations", SCHEME), f"{IDENTITY}.spotify")
         self.assertEqual(value(r"Software\RegisteredApplications", IDENTITY), rf"Software\{IDENTITY}\Capabilities")
         self.assertTrue(self.start_menu.exists())
+        self.assertFalse(self.inno_start_menu.exists())
+        self.assertFalse(self.inno_desktop.exists())
         self.assertFalse(key_exists(INNO_KEY))
         self.assertFalse(self.default_folder.exists())
 
@@ -473,8 +484,8 @@ class PackageTest(unittest.TestCase):
         subprocess.run([str(self.inno), *arguments], check=True, timeout=300)
         self.assertTrue((self.folder / "unins000.exe").exists())
         self.assertTrue(key_exists(INNO_KEY))
-        self.assertTrue(self.start_menu.exists())
-        self.assertEqual(self.desktop.exists(), "desktopicon" in tasks)
+        self.assertTrue(self.inno_start_menu.exists())
+        self.assertEqual(self.inno_desktop.exists(), "desktopicon" in tasks)
         # What the updater leaves beside the app: kept by the takeover.
         return self.stage_update()
 
