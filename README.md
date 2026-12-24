@@ -90,16 +90,14 @@ A soft gradient based on the current album cover fills the entire window and fad
 
 ---
 
-## 🐧 Linux and 🍎 macOS (experimental, untested)
+## Linux (experimental, untested)
 
-The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has an AppImage and `.tar.gz` for Linux x64, and a `.dmg` for macOS.
+The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has an AppImage and `.tar.gz` for Linux x64. A macOS build is not available yet.
 
-- macOS blocks the app on first launch because it is not notarized. Allow it under **System Settings → Privacy & Security**.
-- On Intel Macs, Spotify Soloist is not available, so Spotify songs will not play through it.
 
 ## ⚠️ Good to know
 
-- This is a personal, experimental project, tested only on Windows (Linux and macOS builds are untested). I may not update it or answer bug reports, so use it at your own risk.
+- This is a personal, experimental project, tested only on Windows (the Linux build is untested). I may not update it or answer bug reports, so use it at your own risk.
 - Local files are not visible to other Spotify Connect devices.
 - The equalizer does not affect Soloist audio on Windows.
 
