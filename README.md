@@ -47,6 +47,7 @@ Artist pages get their own **Local albums** and **Local songs** sections, right 
 <p align="center">
   <img src="docs/fork/artist.png" alt="Local albums on an artist page" width="900">
 </p>
+
 ### 🏷️ Tag your files first
 
 Albums only look right if your files are tagged properly. You can edit the tags with a free tool like [Mp3tag](https://www.mp3tag.de/en/):
