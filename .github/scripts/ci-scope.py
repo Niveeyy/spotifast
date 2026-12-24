@@ -10,8 +10,12 @@ A change to Markdown, the site, or the repository's GitHub settings alone is
 tested on Linux only (the branding test reads the guide) and skips the Rust
 lints and the Nix package.
 
+A release is checked in full, whatever its last push changed, on the systems
+it ships for. It ships no macOS app at the moment, so a macOS runner that
+never starts cannot hold it. Add macOS to RELEASE when release.yml builds it.
+
 Usage: ci-scope.py --repo <owner/name> --event <name> [--pr <number>]
-                   [--before <sha> --after <sha>]
+                   [--before <sha> --after <sha>] [--release]
 Writes `code` and `platforms` to $GITHUB_OUTPUT.
 """
 
@@ -25,6 +29,7 @@ LABEL = "all-platforms"
 LINUX = "ubuntu-latest"
 PULL_REQUEST = [LINUX, "windows-latest"]
 EVERYTHING = [LINUX, "macos-latest", "windows-latest", "windows-11-arm"]
+RELEASE = [LINUX, "windows-latest", "windows-11-arm"]
 NO_BUILD = ["docs/*", "*.md", ".github/*"]
 FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs", ".github/workflows/ci.yml"]
 
@@ -34,11 +39,13 @@ def matches(path, globs):
     return any(fnmatch.fnmatch(path, glob) for glob in globs)
 
 
-def scope(event, paths, labels):
+def scope(event, paths, labels, release=False):
     """Whether the Rust code needs checking, and the systems to test on.
 
     `paths` is None when the change could not be read, which runs everything.
     """
+    if release:
+        return True, RELEASE
     if paths and all(matches(path, NO_BUILD) and not matches(path, FULL) for path in paths):
         return False, [LINUX]
     if event != "pull_request" or paths is None or LABEL in labels:
@@ -76,11 +83,12 @@ def main():
     parser.add_argument("--pr")
     parser.add_argument("--before")
     parser.add_argument("--after")
+    parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     labels = set()
     if args.event == "pull_request":
         labels = set(api(f"repos/{args.repo}/issues/{args.pr}/labels", ".[].name"))
-    code, platforms = scope(args.event, changed(args), labels)
+    code, platforms = scope(args.event, changed(args), labels, args.release)
     print(f"Rust checks: {code}. Test systems: {', '.join(platforms)}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         out.write(f"code={json.dumps(code)}\nplatforms={json.dumps(platforms)}\n")

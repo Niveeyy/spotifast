@@ -14,6 +14,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The main checks, on the commit being released. They run beside the builds,
+  # and publish waits for both, so a failed check holds the release.
+  checks:
+    name: checks
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
   windows-x64:
     name: build and package (x86_64-pc-windows-msvc)
     runs-on: windows-latest
@@ -163,6 +174,13 @@ jobs:
           gem install native-packages --version 0.17.0 --no-document
           native-packages build --version "$VERSION" --target appimage-amd64 --defer-recipes --output "$RUNNER_TEMP/appimage"
           cp "$RUNNER_TEMP"/appimage/packages/appimage-amd64/appimage/*.AppImage* dist/
+      # Runners have no FUSE, so the AppImage unpacks itself to run.
+      - name: Run the AppImage and check its update information
+        run: |
+          appimage="dist/spotifast-$VERSION-x86_64.AppImage"
+          found=$("$appimage" --appimage-extract-and-run --version)
+          test "$found" = "spotifast $VERSION" || { echo "::error::The AppImage reports '$found', not 'spotifast $VERSION'"; exit 1; }
+          python3 packaging/check-appimage.py "$appimage" x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: linux-x64
@@ -207,7 +225,7 @@ jobs:
 
   publish:
     name: sign and publish
-    needs: [windows-x64, linux-x64]
+    needs: [checks, windows-x64, linux-x64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
