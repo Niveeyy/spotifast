@@ -17,29 +17,44 @@
 </p>
 
 <p align="center">
-  <img src="docs/fork/main.png" alt="Main window of the Local Files Fork" width="900">
+  <img src="docs/fork/main.png" alt="Main window showing an album and its cover art" width="900">
 </p>
 
 > **Unofficial fork.** The original project is [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
+
+---
 
 ## ✨ Why this fork?
 
 Some songs never made it to streaming: remixes, rare versions, your own edits. They sit in your playlists, greyed out. This fork plays them right where they belong, next to everything streamed through **Spotify Soloist**, and switches between the two automatically.
 
+---
+
 ## 💿 Your files, as real albums
 
-Local files are grouped into albums using their tags, sorted by disc and track number, with cover art. Click an album or artist name to jump straight to it. Artist pages get their own **Local albums** and **Local songs** sections.
+Local files are grouped into albums using their tags, sorted by disc and track number, with cover art. Click an album or artist name to jump straight to it.
 
 Your music files are only read, never changed.
 
 <p align="center">
-  <img src="docs/fork/album.png" alt="A local album with cover art and numbered tracks" width="49%">
-  <img src="docs/fork/artist.png" alt="An artist page with local albums" width="49%">
+  <img src="docs/fork/album.png" alt="A local album with numbered tracks" width="900">
 </p>
+
+### On the artist page, too
+
+Artist pages get their own **Local albums** and **Local songs** sections, right below the official releases.
+
+<p align="center">
+  <img src="docs/fork/artist.png" alt="Local albums on an artist page" width="900">
+</p>
+
+---
 
 ## 🎨 The whole app takes on the cover
 
 A soft gradient based on the current album cover fills the entire window and fades smoothly between songs. Black and grey covers stay neutral, colourful covers bring their colour. Prefer it plain? Turn it off in Settings.
+
+---
 
 ## 🔧 More improvements
 
@@ -49,6 +64,8 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🔄 In-app updates from this fork’s signed releases
 - 🎵 Plays MP3, FLAC and M4A/MP4
 
+---
+
 ## 🚀 Get started
 
 1. Download the `.msi` from the [latest release](https://github.com/Niveeyy/spotifast/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may show a warning.
@@ -56,6 +73,8 @@ A soft gradient based on the current album cover fills the entire window and fad
 3. Paste its Client ID into Spotifast and sign in. Playback needs **Spotify Premium**.
 4. Set up Spotify Soloist when asked.
 5. Choose your local music folder in Settings.
+
+---
 
 ## ⚠️ Good to know
 
@@ -76,7 +95,3 @@ cargo build --release --no-default-features --features soloist-native-audio
 ## ❤️ Credits and license
 
 Spotifast is the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.
-
-## 🚀 Get started
-
-1. Download the `.msi` from the [latest
