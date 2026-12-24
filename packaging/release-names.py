@@ -117,7 +117,7 @@ def prepare(directory, tag):
             return hashlib.file_digest(stream, "sha256").hexdigest()
 
     manifest = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(files))
-    (directory / "checksums.txt").write_text(manifest)
+    (directory / "checksums.txt").write_text(manifest, newline="\n")
 
 
 if __name__ == "__main__":
