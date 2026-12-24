@@ -2108,6 +2108,9 @@ mod tests {
     use crate::settings::Settings;
     use std::sync::Arc;
 
+    /// Where the floating player starts in a view 800 points tall.
+    const PLAYER_TOP: f32 = 800.0 - crate::theme::PLAYER_BAR_HEIGHT - crate::theme::PLAYER_BAR_GAP;
+
     fn accessible_app(name: &str) -> (egui::Context, App) {
         let root =
             std::env::temp_dir().join(format!("spotifast-a11y-{name}-{}", std::process::id()));
@@ -2976,7 +2979,8 @@ mod tests {
 
             app.remote = None;
             assert!(app.now_playing().is_none());
-            let render = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui);
+            let render =
+                |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
             view_frame(&ctx, &mut app, vec![], render);
             let painted = view_frame(&ctx, &mut app, vec![], render);
             for source in ["Nothing playing", "Pick a song, album, or playlist"] {
@@ -6231,8 +6235,8 @@ mod tests {
         assert_eq!(app.is_saved(&now), Some(true));
 
         check_both(&mut app);
-        // The margin at the bar's left edge, beside the cover.
-        let outside = egui::pos2(6.0, 796.0);
+        // The bar's rounded left end, beside the cover.
+        let outside = egui::pos2(32.0, PLAYER_TOP + 44.0);
         // Pressed and released in one frame, as a quick click arrives.
         accessible_frame(
             &ctx,
@@ -6555,7 +6559,7 @@ mod tests {
             }),
             ..LocalState::default()
         };
-        let view = crate::ui::player_bar::show;
+        let view = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
         view_frame(&ctx, &mut app, vec![], view);
         let text = view_frame(&ctx, &mut app, vec![], view);
         let rect = |label: &str| text.iter().find(|(text, _)| text == label).unwrap().1;
@@ -6621,7 +6625,7 @@ mod tests {
             ..LocalState::default()
         };
         app.track_cache.clear();
-        let view = crate::ui::player_bar::show;
+        let view = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
         for cached in [false, true] {
             if cached {
                 // A partial response must not turn working links back into text.
@@ -6906,7 +6910,7 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             output
@@ -6980,13 +6984,13 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
         };
         draw(&mut app, vec![]);
-        // The margin at the bar's left edge, beside the cover.
-        let empty = egui::pos2(6.0, 796.0);
+        // The bar's rounded left end, beside the cover.
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
         draw(&mut app, pointer_click(empty, egui::PointerButton::Primary));
         assert!(
             app.actions
@@ -7006,7 +7010,10 @@ mod tests {
 
         // The play button, in the middle of the bar, is still the play button.
         app.actions.clear();
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         draw(&mut app, pointer_click(play, egui::PointerButton::Primary));
         assert!(
             !app.actions
@@ -7038,7 +7045,7 @@ mod tests {
                     events: vec![egui::Event::PointerMoved(pos)],
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             fn texts(shape: &egui::epaint::Shape, found: &mut Vec<String>) {
@@ -7060,14 +7067,17 @@ mod tests {
         let tip = "Click to change the visualizer";
 
         // #given the tooltip shown over the empty margin beside the cover
-        let empty = egui::pos2(6.0, 796.0);
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
         for _ in 0..3 {
             draw(&mut app, empty);
         }
         assert!(draw(&mut app, empty).iter().any(|text| text == tip));
 
         // #when the pointer moves onto the play button
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         for _ in 0..3 {
             draw(&mut app, play);
         }
@@ -7104,13 +7114,15 @@ mod tests {
                     events: vec![egui::Event::PointerMoved(pos)],
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
-            // The play disc is the bar's only circle this large.
+            // The play disc is the bar's only circle of this size.
             fn discs(shape: &egui::epaint::Shape, found: &mut Vec<egui::Color32>) {
                 match shape {
-                    egui::epaint::Shape::Circle(circle) if circle.radius > 17.0 => {
+                    egui::epaint::Shape::Circle(circle)
+                        if (17.0..21.0).contains(&circle.radius) =>
+                    {
                         found.push(circle.fill);
                     }
                     egui::epaint::Shape::Vec(shapes) => {
@@ -7128,7 +7140,10 @@ mod tests {
         };
 
         // #when the pointer rests on the play button
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         for _ in 0..3 {
             draw(&mut app, play);
         }
@@ -11237,7 +11252,7 @@ mod tests {
             frame(&ctx, &mut app);
         }
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11311,7 +11326,7 @@ mod tests {
 
         // Drag the now-playing song from the bottom-left player, same
         // starting point as the equivalent playlist-insert test.
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11381,7 +11396,7 @@ mod tests {
         // close/save buttons and tab chips.
         let end = egui::pos2(1100.0, 300.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11895,7 +11910,7 @@ mod tests {
             &mut app,
             vec![egui::Event::PointerMoved(egui::pos2(
                 start.x,
-                800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                PLAYER_TOP - 14.0,
             ))],
         );
         for _ in 0..400 {
@@ -11996,16 +12011,16 @@ mod tests {
             .find(|(_, node)| {
                 node.role() == Role::Button
                     && node.label() == Some("Queue")
-                    && node.bounds().is_some_and(|bounds| {
-                        bounds.y0 >= f64::from(800.0 - crate::theme::PLAYER_BAR_HEIGHT)
-                    })
+                    && node
+                        .bounds()
+                        .is_some_and(|bounds| bounds.y0 >= f64::from(PLAYER_TOP))
             })
             .expect("the player bar's Queue button")
             .0;
         let button = bounds_of(button);
 
         let drag_to = |app: &mut App, end: egui::Pos2| {
-            let start = egui::pos2(40.0, 755.0);
+            let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
             frame_events(
                 &ctx,
                 app,
@@ -12096,7 +12111,7 @@ mod tests {
         let target_row = row_rect("Queued 1");
         let end = egui::pos2(target_row.left() + 130.0, target_row.top() + 1.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12174,7 +12189,7 @@ mod tests {
         // still appends at the end, ignoring the row it landed on.
         let end = egui::pos2(bounds.x0 as f32 + 130.0, bounds.y0 as f32 + 2.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12514,7 +12529,7 @@ mod tests {
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let target = row(&tree, "Liked Songs").center();
             app.saved.insert("spotify:track:trk0".into(), false);
-            let source = egui::pos2(40.0, 755.0);
+            let source = egui::pos2(70.0, PLAYER_TOP + 44.0);
             accessible_frame(
                 &ctx,
                 &mut app,
@@ -12619,7 +12634,7 @@ mod tests {
                         let row = row_rect(source_item.name());
                         egui::pos2(row.left() + 80.0, row.center().y)
                     } else {
-                        egui::pos2(40.0, 755.0)
+                        egui::pos2(70.0, PLAYER_TOP + 44.0)
                     };
                     let row = row_rect(&format!("Destination {}", position.min(3)));
                     let end = egui::pos2(
@@ -13081,7 +13096,7 @@ mod tests {
                 &mut app,
                 vec![egui::Event::PointerMoved(egui::pos2(
                     112.0,
-                    800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                    PLAYER_TOP - 14.0,
                 ))],
             );
             for _ in 0..400 {
@@ -13861,6 +13876,72 @@ mod tests {
                 app.backend.shutdown();
             }
         }
+    }
+
+    /// The player floats: the page runs on to the window's foot under it, yet
+    /// a click there reaches the player and never the page.
+    #[test]
+    fn the_page_runs_on_under_the_floating_player() {
+        let (ctx, mut app) = accessible_app("floating-player");
+        app.settings.sidebar_visible = false;
+        app.open(Page::LikedSongs);
+        for _ in 0..3 {
+            frame_events(&ctx, &mut app, vec![]);
+        }
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let under = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.label()
+                    .is_some_and(|label| label.starts_with("Play ") && label.contains(','))
+            })
+            .filter_map(|(_, node)| node.bounds())
+            .find(|bounds| bounds.y0 > f64::from(PLAYER_TOP) && bounds.y0 < 790.0)
+            .expect("a row under the player");
+        let pos = egui::pos2(400.0, under.y0 as f32 + 4.0);
+        let layer = ctx.layer_id_at(pos).expect("a layer at the player");
+        assert_eq!(layer.id, egui::Id::unique("floating-player"));
+        // Beside the player the page still answers.
+        assert_ne!(
+            ctx.layer_id_at(egui::pos2(10.0, 760.0))
+                .map(|layer| layer.id),
+            Some(egui::Id::unique("floating-player"))
+        );
+        app.backend.shutdown();
+    }
+
+    /// An upright window opens the queue under the page, which keeps
+    /// the whole width.
+    #[test]
+    fn an_upright_window_opens_the_queue_under_the_page() {
+        let (ctx, mut app) = accessible_app("panel-below");
+        app.settings.sidebar_visible = false;
+        app.show_queue_panel = true;
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1080.0, 1900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            output.textures_delta.clear();
+        }
+        let panel = |name: &str| {
+            egui::containers::panel::PanelState::load(&ctx, crate::ui::root_panel_id(name))
+                .map(|state| state.outer_rect)
+        };
+        assert!(panel("queue-panel").is_none());
+        let below = panel("panel-below").expect("the queue under the page");
+        let player = panel("player-bar").expect("the player");
+        assert_eq!(below.width(), 1080.0);
+        assert_eq!(below.bottom(), player.top());
+        assert!(below.top() > 900.0, "{below:?}");
+        app.backend.shutdown();
     }
 
     #[test]

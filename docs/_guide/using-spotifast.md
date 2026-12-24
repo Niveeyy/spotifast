@@ -661,6 +661,11 @@ When the window narrows, Library, Queue and Lyrics give up width before the
 top bar runs out of room, and return to the widths you chose once it widens.
 With Queue or Lyrics open, the window cannot be made narrower than the room
 they need beside the page.
+
+The player floats over the foot of the window and the page runs on underneath
+it. In an upright window, such as on a portrait monitor, the seek bar gets a
+row of its own, and Queue, Lyrics and Listening activity open under the page
+instead of beside it. Drag the panel's top edge to change its height.
 Hover to read the device name or available version; click to open the device
 picker or update window.
 
@@ -745,7 +750,7 @@ volume for Spotifast alone.
 
 The people button in the player bar, beside Queue and Lyrics, opens what the
 people you follow on Spotify are listening to. It takes the place of the
-Queue or Lyrics panel on the right, and they take its place in turn. While
+Queue or Lyrics panel, and they take its place in turn. While
 it is open it refreshes every 15 seconds.
 
 A blue dot on the avatar and bars in place of the time mean the person is

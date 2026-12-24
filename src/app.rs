@@ -18326,7 +18326,7 @@ mod tests {
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1000.0, 1700.0),
+                    egui::vec2(1000.0, 900.0),
                 )),
                 ..Default::default()
             };
@@ -27257,8 +27257,9 @@ mod tests {
                 assert!(shown_at.is_none(), "it stays once shown, gone at {width}");
             }
         }
-        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 840.0));
-        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 920.0));
+        // The floating player is narrower than the window by its margins.
+        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 892.0));
+        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 972.0));
         app.backend.shutdown();
     }
 
@@ -36274,7 +36275,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             app.apply_actions(ctx);
@@ -36989,7 +36990,7 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             output

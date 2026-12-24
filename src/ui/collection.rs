@@ -1887,11 +1887,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
                 // later scrolls to its time span (egui moves the target of
                 // a running scroll, not its end), so the next arrow key's
                 // row would ease in too instead of showing on its frame.
-                ui.scroll_to_rect_animation(
-                    drawn.response.rect,
-                    None,
-                    egui::style::ScrollAnimation::none(),
-                );
+                super::reveal_at_once(ui, drawn.response.rect);
             }
             if let Some(asked) = widgets::row_clicks(
                 ui,
@@ -2287,11 +2283,7 @@ fn navigate_song_rows(
         }
         let next = built as usize;
         rows[next].1.request_focus();
-        ui.scroll_to_rect_animation(
-            rows[next].1.rect,
-            None,
-            egui::style::ScrollAnimation::none(),
-        );
+        super::reveal_at_once(ui, rows[next].1.rect);
         return Some((rows[current].0, rows[next].0, extend, true));
     }
     None

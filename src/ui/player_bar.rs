@@ -1,7 +1,7 @@
-//! The now-playing bar along the bottom of the window.
+//! The now-playing bar, floating over the foot of the window.
 
 use egui::emath::GuiRounding as _;
-use egui::{Align, Color32, Frame, Layout, Margin, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
+use egui::{Align, Color32, Frame, Layout, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
 use crate::app::{App, NowPlaying};
 use crate::i18n::gettext;
@@ -44,90 +44,195 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<u64>(egui::Id::unique(TINT_SESSION_ID)));
 }
 
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let fill = if app.settings.accent_from_art {
-        palette.player_bar_fill(true)
-    } else {
-        eased_fill(ui.ctx(), palette.panel, app.now_playing_tint())
-    };
+/// The widest the player grows on a wide window.
+const MAX_WIDTH: f32 = 1240.0;
+
+/// How the player sits in the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    /// Whether the seek bar takes a row of its own, as on an upright window.
+    tall: bool,
+    rect: Rect,
+    radius: u8,
+}
+
+impl Shape {
+    fn new(window: Rect) -> Self {
+        let tall = super::upright(window);
+        let (height, radius) = if tall {
+            (theme::PLAYER_BAR_TALL_HEIGHT, 32)
+        } else {
+            (
+                theme::PLAYER_BAR_HEIGHT,
+                (theme::PLAYER_BAR_HEIGHT / 2.0) as u8,
+            )
+        };
+        let width = (window.width() - 2.0 * super::widgets::PAGE_PADDING).min(MAX_WIDTH);
+        let foot = window.bottom() - theme::PLAYER_BAR_GAP;
+        Self {
+            tall,
+            rect: Rect::from_min_max(
+                pos2(window.center().x - width / 2.0, foot - height),
+                pos2(window.center().x + width / 2.0, foot),
+            )
+            .round_ui(),
+            radius,
+        }
+    }
+}
+
+/// How much of the window's foot the player takes, its margin included.
+pub(crate) fn height(ctx: &egui::Context) -> f32 {
+    let window = ctx.content_rect();
+    window.bottom() - Shape::new(window).rect.top()
+}
+
+/// Keeps the window's foot free for the player. The side panels end above
+/// it; the page runs on underneath.
+pub(crate) fn reserve(ui: &mut egui::Ui) {
     egui::Panel::bottom("player-bar")
-        .exact_size(theme::PLAYER_BAR_HEIGHT)
+        .exact_size(height(ui.ctx()))
         .resizable(false)
         .show_separator_line(false)
-        .frame(
-            Frame::new()
-                .fill(fill)
-                .inner_margin(Margin::symmetric(16, 0)),
-        )
-        .show(ui, |ui| {
-            let rect = ui.max_rect();
-            let now = app.now_playing();
-            // The whole bar, margins included, behind everything else.
-            let behind = rect.expand2(vec2(16.0, 0.0));
-            if visualizer(app, ui, behind, now.as_ref()) {
-                theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
-            }
-            // Its empty space is the visualizer's control, as Winamp's
-            // visualizer was: a click moves to the next mode. The controls
-            // drawn after it take their own clicks.
-            if app.settings.player_bar_vis_click && app.visualizers_available() {
-                let empty = ui.interact(
-                    behind,
-                    ui.scope_id().with("player-bar-visualizer"),
-                    Sense::click(),
-                );
-                // An open tooltip stays while the pointer is inside its widget's
-                // rect, and this one spans the bar: offer it only while the empty
-                // space itself is hovered, not the controls over it.
-                let empty = if empty.hovered() {
-                    empty.on_hover_text_at_pointer(gettext(
-                        app.locale,
-                        "Click to change the visualizer",
-                    ))
-                } else {
-                    empty
-                };
-                if empty.clicked() {
-                    app.actions.push(Action::CyclePlayerBarVis);
-                }
-            }
-            let line_color = if app.settings.accent_from_art {
-                palette.outline.gamma_multiply(0.45)
-            } else {
-                palette.outline
-            };
-            ui.painter().hline(
-                rect.x_range(),
-                rect.top() + 0.5,
-                egui::Stroke::new(1.0, line_color),
-            );
-            let width = rect.width();
-            let side = (width * 0.3).clamp(200.0, 420.0);
-            let cy = rect.center().y;
-            let left = Rect::from_min_max(rect.min, pos2(rect.left() + side, rect.bottom()));
-            let center = Rect::from_min_max(
-                pos2(rect.left() + side, rect.top()),
-                pos2(rect.right() - side, rect.bottom()),
-            );
+        .frame(Frame::new())
+        .show(ui, |_| {});
+}
 
-            // egui's cross-axis centring is unreliable across nested layouts of
-            // mixed heights, so each region is placed in an explicit band that
-            // is sized to its content and centred on the bar's midline.
-            now_playing_block(app, ui, left, now.as_ref());
-
-            transport(app, ui, now.as_ref(), center);
-
-            let right_band =
-                Rect::from_min_size(pos2(rect.right() - side, cy - 15.0), vec2(side, 30.0));
-            let mut right_ui = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(right_band)
-                    .layout(Layout::right_to_left(Align::Center)),
-            );
-            let transport_right = center.center().x + transport_width() / 2.0;
-            extras(app, &mut right_ui, now.as_ref(), transport_right);
+pub fn show(app: &mut App, ctx: &egui::Context) {
+    let palette = app.palette;
+    let gradient = app.settings.accent_from_art;
+    let fill = if gradient {
+        palette.player_bar_fill(true)
+    } else {
+        // A custom theme's panel may be see-through; the page under it is not
+        // meant to be read through the player.
+        palette
+            .window
+            .blend(eased_fill(ctx, palette.panel, app.now_playing_tint()))
+    };
+    let shape = Shape::new(ctx.content_rect());
+    let id = egui::Id::unique("floating-player");
+    // Its size is known, so it needs no hidden first frame to measure it.
+    if egui::AreaState::load(ctx, id).is_none() {
+        let state = egui::AreaState {
+            size: Some(shape.rect.size()),
+            ..Default::default()
+        };
+        ctx.memory_mut(|memory| {
+            let layer = egui::LayerId::new(egui::Order::Middle, id);
+            memory.areas_mut().set_state(layer, state);
         });
+    }
+    // A layer of its own, so the page under it neither hovers nor scrolls
+    // while the pointer is on the player.
+    egui::Area::new(id)
+        .fixed_pos(shape.rect.min)
+        .default_size(shape.rect.size())
+        .constrain(false)
+        .movable(false)
+        .fade_in(false)
+        .show(ctx, |ui| {
+            ui.allocate_rect(shape.rect, Sense::click_and_drag());
+            let radius = egui::CornerRadius::same(shape.radius);
+            ui.painter().add(
+                egui::Shadow {
+                    offset: [0, 8],
+                    blur: 28,
+                    spread: 0,
+                    color: Color32::from_black_alpha(if palette.dark { 110 } else { 50 }),
+                }
+                .as_shape(shape.rect, radius),
+            );
+            ui.painter().rect(
+                shape.rect,
+                radius,
+                fill,
+                egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
+                egui::StrokeKind::Inside,
+            );
+            contents(app, ui, shape);
+        });
+}
+
+fn contents(app: &mut App, ui: &mut egui::Ui, shape: Shape) {
+    let now = app.now_playing();
+    // The visualizer stops where the corners start to round.
+    let behind = shape.rect.shrink2(vec2(f32::from(shape.radius), 1.0));
+    if visualizer(app, ui, behind, now.as_ref()) {
+        theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
+    }
+    // Its empty space is the visualizer's control, as Winamp's visualizer
+    // was: a click moves to the next mode. The controls drawn after it take
+    // their own clicks.
+    if app.settings.player_bar_vis_click && app.visualizers_available() {
+        let empty = ui.interact(
+            shape.rect,
+            ui.scope_id().with("player-bar-visualizer"),
+            Sense::click(),
+        );
+        // An open tooltip stays while the pointer is inside its widget's
+        // rect, and this one spans the bar: offer it only while the empty
+        // space itself is hovered, not the controls over it.
+        let empty = if empty.hovered() {
+            empty.on_hover_text_at_pointer(gettext(app.locale, "Click to change the visualizer"))
+        } else {
+            empty
+        };
+        if empty.clicked() {
+            app.actions.push(Action::CyclePlayerBarVis);
+        }
+    }
+    let rect = shape.rect.shrink2(vec2(18.0, 0.0));
+    // The song and the controls share the first row; an upright window puts
+    // the seek bar on a second.
+    let row = if shape.tall {
+        Rect::from_min_max(
+            pos2(rect.left(), rect.top() + 8.0),
+            pos2(rect.right(), rect.bottom() - 38.0),
+        )
+    } else {
+        rect
+    };
+    let side = (row.width() * 0.3).clamp(200.0, 420.0);
+    let cy = row.center().y;
+    let left = Rect::from_min_max(row.min, pos2(row.left() + side, row.bottom()));
+    let center = Rect::from_min_max(
+        pos2(row.left() + side, row.top()),
+        pos2(row.right() - side, row.bottom()),
+    );
+
+    // egui's cross-axis centring is unreliable across nested layouts of
+    // mixed heights, so each region is placed in an explicit band that is
+    // sized to its content and centred on the row's midline.
+    let cover_radius = if shape.tall { 12.0 } else { COVER_SIZE / 2.0 };
+    now_playing_block(app, ui, left, now.as_ref(), cover_radius);
+
+    if shape.tall {
+        transport(app, ui, now.as_ref(), center.center());
+        let slider = pos2(rect.center().x, rect.bottom() - 24.0);
+        progress(app, ui, now.as_ref(), slider, rect.width() - 100.0);
+    } else {
+        // The buttons row (36) and the progress row (~15, after a 6px gap)
+        // form one cluster, centred as a group in the 88px bar: the buttons
+        // sit 8px above the bar's midline and the progress row 23px below
+        // it. Measured on screen this puts equal breathing room above and
+        // beneath the cluster.
+        let middle = center.center();
+        transport(app, ui, now.as_ref(), middle - vec2(0.0, 8.0));
+        // Below the buttons: disc bottom + 6px gap + half of the time
+        // text's line height.
+        let width = (center.width() - 120.0).clamp(120.0, 620.0);
+        progress(app, ui, now.as_ref(), middle + vec2(0.0, 23.0), width);
+    }
+
+    let right_band = Rect::from_min_size(pos2(row.right() - side, cy - 15.0), vec2(side, 30.0));
+    let mut right_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(right_band)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    let transport_right = center.center().x + transport_width() / 2.0;
+    extras(app, &mut right_ui, now.as_ref(), transport_right);
 }
 
 /// Draws the chosen spectrum or waveform of the song playing on this
@@ -427,13 +532,33 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
     }
 }
 
-fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
+/// The playing song's cover, in points.
+const COVER_SIZE: f32 = 56.0;
+
+fn now_playing_block(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    region: Rect,
+    now: Option<&NowPlaying>,
+    cover_radius: f32,
+) {
     let palette = app.palette;
     let cy = region.center().y;
-    let cover_rect = Rect::from_min_size(pos2(region.left() + 4.0, cy - 28.0), Vec2::splat(56.0));
+    let cover_rect = Rect::from_min_size(
+        pos2(region.left(), cy - COVER_SIZE / 2.0),
+        Vec2::splat(COVER_SIZE),
+    );
 
     let Some(now) = now else {
-        super::widgets::paint_cover(ui, &palette, None, cover_rect, 6.0, Icon::Music, None);
+        super::widgets::paint_cover(
+            ui,
+            &palette,
+            None,
+            cover_rect,
+            cover_radius,
+            Icon::Music,
+            None,
+        );
         let text_left = cover_rect.right() + 12.0;
         let text_rect = Rect::from_min_size(
             pos2(text_left, cy - 17.0),
@@ -467,7 +592,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         "player-bar",
         app.small_art(now, cover_rect.width()),
         cover_rect,
-        6.0,
+        cover_radius,
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
@@ -822,18 +947,12 @@ fn transport_id(ui: &mut egui::Ui, name: &'static str) -> egui::Id {
     ui.scope_id().with(("transport", name))
 }
 
-fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: Rect) {
+/// The transport's buttons, centred on `middle`.
+fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, middle: egui::Pos2) {
     let palette = app.palette;
     // Everything here is placed with explicit rects: egui's implicit rows
     // centre each widget in the row height known when it is added, which
     // left earlier icons riding high next to the play disc.
-    //
-    // The buttons row (36) and the progress row (~15, after a 6px gap) form
-    // one cluster, centred as a group in the 88px bar: the buttons sit 8px
-    // above the bar's midline and the progress row 23px below it. Measured
-    // on screen this puts equal breathing room above and beneath the
-    // cluster.
-    let cy = region.center().y - 8.0;
     let enabled = now.is_some_and(|now| now.can_control) || app.is_connected();
     let playing = now.is_some_and(|now| now.playing);
     let loading = now.is_some_and(|now| now.loading);
@@ -846,9 +965,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     };
 
     let widths = TRANSPORT_WIDTHS;
-    let mut x = region.center().x - transport_width() / 2.0;
+    let mut x = middle.x - transport_width() / 2.0;
     let mut slot = |width: f32| {
-        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, 36.0));
+        let rect = Rect::from_center_size(pos2(x + width / 2.0, middle.y), vec2(width, 36.0));
         x += width + TRANSPORT_GAP;
         rect
     };
@@ -996,11 +1115,18 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     {
         app.actions.push(Action::CycleRepeat);
     }
+}
 
-    // Progress row, just below the buttons (disc bottom + 6px gap + half of
-    // the time text's line height).
-    let row_cy = cy + 31.0;
-    let slider_width = (region.width() - 120.0).clamp(120.0, 620.0);
+/// How far the song has played, as a slider `slider_width` wide centred on
+/// `middle` with the times beside it.
+fn progress(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: Option<&NowPlaying>,
+    middle: egui::Pos2,
+    slider_width: f32,
+) {
+    let palette = app.palette;
     let (position, duration) = now
         .map(|now| (now.position_ms, now.duration_ms))
         .unwrap_or((0, 0));
@@ -1013,16 +1139,15 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     } else {
         palette.dim
     };
-    let slider_left = region.center().x - slider_width / 2.0;
+    let slider_left = middle.x - slider_width / 2.0;
     ui.painter().text(
-        pos2(slider_left - 8.0, row_cy),
+        pos2(slider_left - 8.0, middle.y),
         egui::Align2::RIGHT_CENTER,
         util::format_duration_ms(shown_position),
         theme::regular(11.5),
         time_color,
     );
-    let slider_rect =
-        Rect::from_center_size(pos2(region.center().x, row_cy), vec2(slider_width, 16.0));
+    let slider_rect = Rect::from_center_size(middle, vec2(slider_width, 16.0));
     // The slider fills its rectangle, as it did in a child Ui of its own;
     // the id that child took stays taken, so the bar's later ids keep.
     ui.skip_ahead_auto_ids(1);
@@ -1051,7 +1176,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         SliderEvent::None => {}
     }
     ui.painter().text(
-        pos2(slider_left + slider_width + 8.0, row_cy),
+        pos2(slider_left + slider_width + 8.0, middle.y),
         egui::Align2::LEFT_CENTER,
         util::format_duration_ms(duration),
         theme::regular(11.5),

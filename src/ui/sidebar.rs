@@ -535,7 +535,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let top = 12
         + theme::titlebar_inset(ui.ctx()) as i8
         + super::linux_left_controls_inset(ui.ctx()) as i8;
-    let beside = if app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel {
+    let beside = if super::panel_beside(app, ui.ctx()) {
         theme::SIDE_PANEL_MIN_WIDTH
     } else {
         0.0
@@ -573,14 +573,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     let width = response.response.rect.width();
-    if app.settings.accent_from_art {
-        let rect = response.response.rect;
-        ui.painter().vline(
-            rect.right() - 0.5,
-            rect.y_range(),
-            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
-        );
-    }
+    let rect = response.response.rect;
+    super::panel_to_foot(app, ui, rect, rect.right() - 0.5);
     if (width - app.settings.sidebar_width).abs() > 1.0
         && super::panel_width_chosen(ui, "sidebar", &fit)
     {
@@ -1837,6 +1831,9 @@ fn shelf(
                 super::widgets::load_more_when_near_end(ui, app, page, true);
             }
         });
+        if matches!(place, Place::Page) {
+            ui.add_space(super::under_player(ui));
+        }
         if matches!(place, Place::Page) && app.dialog.is_none() && !app.show_devices {
             super::keys::scroll_page(ui);
         }

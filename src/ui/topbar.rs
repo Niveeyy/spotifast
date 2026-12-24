@@ -255,10 +255,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
+    let beside = super::panel_beside(app, ui.ctx());
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
-        app.show_queue_panel || app.show_friends_panel,
-        app.show_lyrics_panel,
+        beside && (app.show_queue_panel || app.show_friends_panel),
+        beside && app.show_lyrics_panel,
         width,
     );
     if !app.settings.sidebar_visible {

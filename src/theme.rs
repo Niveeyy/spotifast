@@ -272,10 +272,12 @@ impl Palette {
         if !gradient_active {
             return self.panel;
         }
+        // Pages scroll underneath the player, so it lets only a hint of
+        // them through.
         if self.dark {
-            Color32::from_black_alpha(132)
+            Color32::from_rgba_unmultiplied(20, 20, 20, 247)
         } else {
-            Color32::from_white_alpha(180)
+            Color32::from_white_alpha(247)
         }
     }
 }
@@ -413,7 +415,13 @@ pub const ROW_HEIGHT: f32 = 56.0;
 pub const COMPACT_ROW_HEIGHT: f32 = 48.0;
 /// The compact track list: one line, no cover.
 pub const THIN_ROW_HEIGHT: f32 = 36.0;
+/// The floating player: controls and song beside each other.
 pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
+/// The floating player on an upright window, with the seek bar on a row of
+/// its own.
+pub const PLAYER_BAR_TALL_HEIGHT: f32 = 132.0;
+/// The room between the floating player and the window's foot.
+pub const PLAYER_BAR_GAP: f32 = 16.0;
 /// The narrowest either right-hand panel goes. The queue and the lyrics
 /// take the same edge and swap places there, so a width that suits one
 /// has to suit the other, or the window would jump on the swap.
