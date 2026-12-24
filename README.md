@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/fork/main.png" alt="Main window with a playlist and the cover gradient" width="900">
+  <img src="docs/fork/main.png" alt="Main window of the Local Files Fork" width="900">
 </p>
 
 > **Unofficial fork.** The original project is [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
@@ -41,10 +41,6 @@ Your music files are only read, never changed.
 
 A soft gradient based on the current album cover fills the entire window and fades smoothly between songs. Black and grey covers stay neutral, colourful covers bring their colour. Prefer it plain? Turn it off in Settings.
 
-<p align="center">
-  <img src="docs/fork/gradient.png" alt="The cover gradient with a colourful album" width="900">
-</p>
-
 ## 🔧 More improvements
 
 - 🔊 Volume stays put when switching between local and streamed songs
@@ -52,6 +48,34 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🖱️ Cleaner hover states and tidier long titles
 - 🔄 In-app updates from this fork’s signed releases
 - 🎵 Plays MP3, FLAC and M4A/MP4
+
+## 🚀 Get started
+
+1. Download the `.msi` from the [latest release](https://github.com/Niveeyy/spotifast/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may show a warning.
+2. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8989/login` and **Web API** ticked.
+3. Paste its Client ID into Spotifast and sign in. Playback needs **Spotify Premium**.
+4. Set up Spotify Soloist when asked.
+5. Choose your local music folder in Settings.
+
+## ⚠️ Good to know
+
+- This is a personal, experimental project, tested only on Windows. I may not update it or answer bug reports, so use it at your own risk.
+- Local files are not visible to other Spotify Connect devices.
+- The equalizer does not affect Soloist audio on Windows.
+
+## 🛠️ Build from source
+
+Only needed for development. Requires Rust, Git and the Visual Studio Build Tools.
+
+```sh
+git clone https://github.com/Niveeyy/spotifast.git
+cd spotifast
+cargo build --release --no-default-features --features soloist-native-audio
+```
+
+## ❤️ Credits and license
+
+Spotifast is the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.
 
 ## 🚀 Get started
 
