@@ -82,7 +82,7 @@ Spotifast has a limited scope:
 
 Bug reports should include `spotifast.log`, `panic.log` after a crash, and
 steps to reproduce the problem. See the
-[issue form](https://github.com/crmne/spotifast/issues/new/choose).
+[contributing guide](https://github.com/Niveeyy/spotifast/blob/main/CONTRIBUTING.md).
 Development builds after 0.8.0 also record the app version, operating system,
 and graphics details in the log. If the window fails to open, the log can
 help explain why, even when you started the app from your desktop.

@@ -262,7 +262,7 @@ The Web API and librespot do not provide these features:
   would have to add them to its own audio path.
 - **Free-account playback.** Replacing Spotify audio with another source is
   also out of scope. See the
-  [contribution guide](https://github.com/crmne/spotifast/blob/main/CONTRIBUTING.md).
+  [contribution guide](https://github.com/Niveeyy/spotifast/blob/main/CONTRIBUTING.md).
 - **Private-session status and similar social features.** Spotify has no
   public API for them.
 - **Canvas videos and video podcasts.** librespot does not provide them.

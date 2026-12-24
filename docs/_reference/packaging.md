@@ -13,7 +13,7 @@ The Linux build jobs also build the AppImages (`appimage-amd64`,
 `appimage-arm64`) from the archives they just made, each with a `.zsync`
 file beside it, so the signed `checksums.txt` lists both and the app's
 updater can replace an AppImage with a signed one. Each AppImage carries the
-update information `gh-releases-zsync|crmne|spotifast|latest|spotifast-*-ARCH.AppImage.zsync`
+update information `gh-releases-zsync|Niveeyy|spotifast|latest|spotifast-*-ARCH.AppImage.zsync`
 for AppImageUpdate and the updaters built on it; `packaging/release-names.py`
 reads it back and checks each `.zsync` file before anything is signed.
 The shared packaging workflow then verifies their published checksums and attaches
@@ -61,7 +61,7 @@ never blocks either.
 Uninstalling the package also removes the folders the updater stages updates
 in (`.spotifast-update-*` inside the installation folder); an update keeps
 them, since the updater runs the package from one.
-See the repository's [maintainer packaging guide](https://github.com/crmne/spotifast/blob/main/PACKAGING.md)
+See the repository's [maintainer packaging guide](https://github.com/Niveeyy/spotifast/blob/main/PACKAGING.md)
 for commands and the shared tool's [platform coverage](https://github.com/crmne/native-packages/blob/main/docs/platforms.md)
 for the boundaries.
 
