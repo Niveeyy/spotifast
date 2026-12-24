@@ -64,7 +64,7 @@ impl<'a> RowText<'a> {
 }
 
 /// The guide to writing a palette file for the themes folder.
-const THEMES_GUIDE_URL: &str = "https://spotifast.rocks/settings-and-files/#custom-themes";
+const THEMES_GUIDE_URL: &str = "https://github.com/Niveeyy/spotifast/blob/main/docs/_reference/settings-and-files.md#custom-themes";
 /// Saving the equalizer as a named preset, and deleting the saved preset
 /// that is in use (#702).
 fn eq_preset_controls(app: &mut App, ui: &mut egui::Ui, current: Option<&str>) {
@@ -807,7 +807,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .clicked()
                 {
                     app.actions.push(Action::OpenUrl(
-                        "https://spotifast.rocks/getting-started/#make-a-spotify-app".into(),
+                        "https://github.com/Niveeyy/spotifast/blob/main/docs/_guide/getting-started.md#register-spotifast-with-spotify-make-a-spotify-app".into(),
                     ));
                 }
             });

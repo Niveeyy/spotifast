@@ -1599,7 +1599,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "update" => {
                 app.update = Some(crate::updates::Release {
                     version: "0.7.1".into(),
-                    url: "https://spotifast.rocks/download/".into(),
+                    url: "https://github.com/Niveeyy/spotifast/releases/latest".into(),
                     published_at: None,
                 });
             }
@@ -1611,7 +1611,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 };
                 app.update = Some(crate::updates::Release {
                     version: "0.18.0".into(),
-                    url: "https://github.com/crmne/spotifast/releases/tag/v0.18.0".into(),
+                    url: "https://github.com/Niveeyy/spotifast/releases/tag/v0.18.0".into(),
                     published_at: None,
                 });
                 app.update_support = Some(Ok(installation.clone()));
@@ -1632,7 +1632,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 let version = "0.18.0";
                 let file = |name: &str| {
                     format!(
-                        "https://github.com/crmne/spotifast/releases/download/v{version}/{name}"
+                        "https://github.com/Niveeyy/spotifast/releases/download/v{version}/{name}"
                     )
                 };
                 let managed = |manager, command: Option<&str>| Route::Managed {
@@ -1669,7 +1669,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 };
                 app.update = Some(crate::updates::Release {
                     version: version.into(),
-                    url: format!("https://github.com/crmne/spotifast/releases/tag/v{version}"),
+                    url: format!("https://github.com/Niveeyy/spotifast/releases/tag/v{version}"),
                     published_at: None,
                 });
                 app.update_support = Some(Err(Notice {
@@ -7418,7 +7418,7 @@ mod tests {
             crate::ui::settings::show,
         );
         assert!(app.actions.iter().any(|action| matches!(action,
-            Action::OpenUrl(url) if url == "https://spotifast.rocks/settings-and-files/#custom-themes")));
+            Action::OpenUrl(url) if url == "https://github.com/Niveeyy/spotifast/blob/main/docs/_reference/settings-and-files.md#custom-themes")));
         app.backend.shutdown();
     }
 

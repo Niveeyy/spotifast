@@ -712,8 +712,8 @@ or hook. A package uninstall removes the shared integration assets; your user
 configuration remains, like the rest of your preferences.
 
 For a manual installation, the repository includes an
-[Omarchy template](https://github.com/crmne/spotifast/blob/main/contrib/omarchy/spotifast.json.tpl)
-and a [theme-change hook](https://github.com/crmne/spotifast/blob/main/contrib/omarchy/spotifast-theme).
+[Omarchy template](https://github.com/Niveeyy/spotifast/blob/main/contrib/omarchy/spotifast.json.tpl)
+and a [theme-change hook](https://github.com/Niveeyy/spotifast/blob/main/contrib/omarchy/spotifast-theme).
 Omarchy resolves its light/dark mode and colors through its
 [template system](https://omarchy.org/manual/making-your-own-theme/).
 The hook copies the result atomically into `themes/omarchy.json`, then asks a

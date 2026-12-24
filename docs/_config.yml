@@ -1,5 +1,5 @@
 title: Spotifast
-spotifast_version: "0.18.0"
+spotifast_version: "0.18.102"
 description: A fast, lightweight Spotify app for Linux, macOS, and Windows.
 lang: en-US
 timezone: Europe/Berlin
@@ -70,7 +70,7 @@ jekyll_vitepress:
     details: >-
       Covers installation, sign-in, everyday use, settings, and Spotify
       connections. Source is on
-      [GitHub](https://github.com/crmne/spotifast).
+      [GitHub](https://github.com/Niveeyy/spotifast).
   branding:
     site_title: Spotifast
     logo:
@@ -96,17 +96,15 @@ jekyll_vitepress:
     format: "%Y-%m-%d %H:%M"
   edit_link:
     enabled: true
-    pattern: "https://github.com/crmne/spotifast/edit/main/docs/:path"
+    pattern: "https://github.com/Niveeyy/spotifast/edit/main/docs/:path"
     text: Edit this page on GitHub
   github_star:
     enabled: true
-    repository: crmne/spotifast
+    repository: Niveeyy/spotifast
     text: Star
     show_count: true
   github_sponsor:
-    enabled: true
-    user: crmne
-    text: Sponsor
+    enabled: false
 
 plugins:
   - jekyll-redirect-from
