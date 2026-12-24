@@ -18,7 +18,7 @@ Dir.mktmpdir("spotifast-dmg-") do |directory|
   # "No space left on device", so the working image gets a stated size.
   megabytes = Find.find(directory).sum { |path| File.lstat(path).size } / (1024 * 1024)
   size = "#{(megabytes * 3 / 2) + 64}m"
-  unless system("hdiutil", "create", "-volname", "Spotifast", "-srcfolder", directory,
+  unless system("hdiutil", "create", "-volname", "Vaultify", "-srcfolder", directory,
     "-format", "UDZO", "-size", size, output)
     system("df", "-h")
     abort "DMG creation failed"

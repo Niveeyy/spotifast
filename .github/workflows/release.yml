@@ -1,8 +1,10 @@
-name: Release (Windows x64)
+name: Release
 
 on:
   push:
     tags: ["v*"]
+    # Test branches build everything and publish nothing.
+    branches: ["ci/**"]
   workflow_dispatch:
 
 permissions:
@@ -120,46 +122,124 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "$packages\packages\windows-amd64\msi\*.msi" dist\
 
-      - name: Write checksums
-        shell: pwsh
-        run: |
-          python packaging/release-names.py dist "${{ steps.meta.outputs.tag }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: |
+            dist/*.zip
+            dist/*.msi
+          if-no-files-found: error
 
-      - name: Sign and verify checksums
+  linux-x64:
+    name: build and package (x86_64-unknown-linux-gnu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libxkbcommon-dev \
+            libwayland-dev libgl1-mesa-dev cmake libclang-dev libarchive-tools squashfs-tools zsync
+      - name: Build
+        run: cargo build --release --target x86_64-unknown-linux-gnu --no-default-features --features soloist-native-audio
+      - name: Version
+        run: echo "VERSION=$(grep -m1 -E '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')" >> "$GITHUB_ENV"
+      - name: Portable archive
+        run: |
+          name="spotifast-v$VERSION-x86_64-unknown-linux-gnu"
+          mkdir -p "dist/$name"
+          cp target/x86_64-unknown-linux-gnu/release/spotifast README.md LICENSE packaging/spotifast-portable.txt "dist/$name/"
+          cp --parents packaging/applications/spotifast.desktop packaging/icons/spotifast.svg "dist/$name/"
+          cp --parents contrib/omarchy/spotifast.json.tpl contrib/omarchy/spotifast-theme "dist/$name/"
+          tar czf "dist/$name.tar.gz" -C dist "$name"
+      - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        with:
+          ruby-version: '4.0'
+      - name: AppImage
+        run: |
+          gem install native-packages --version 0.17.0 --no-document
+          native-packages build --version "$VERSION" --target appimage-amd64 --defer-recipes --output "$RUNNER_TEMP/appimage"
+          cp "$RUNNER_TEMP"/appimage/packages/appimage-amd64/appimage/*.AppImage* dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.AppImage
+            dist/*.AppImage.zsync
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build both architectures
+        run: |
+          cargo build --release --target aarch64-apple-darwin --no-default-features --features soloist-native-audio
+          cargo build --release --target x86_64-apple-darwin --no-default-features --features soloist-native-audio
+      - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        with:
+          ruby-version: '4.0'
+      - name: App bundle and DMG
+        run: |
+          version=$(grep -m1 -E '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          gem install native-packages --version 0.17.0 --no-document
+          mkdir -p universal dist/macos-input
+          lipo -create target/aarch64-apple-darwin/release/spotifast target/x86_64-apple-darwin/release/spotifast -output universal/spotifast
+          bash packaging/macos/bundle.sh universal/spotifast dist/macos-input/Spotifast.app "$version"
+          cp README.md LICENSE dist/macos-input/
+          native-packages build --version "$version" --target macos-universal --defer-recipes --output "$RUNNER_TEMP/macos"
+          cp "$RUNNER_TEMP"/macos/packages/macos-universal/dmg/*.dmg dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: sign and publish
+    needs: [windows-x64, linux-x64, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        with:
+          ruby-version: '4.0'
+      - name: Resolve tag
+        id: meta
+        run: |
+          version=$(grep -m1 -E '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml $version"; exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Checksums, signature and verification
         env:
           SPOTIFAST_UPDATE_SIGNING_KEY: ${{ secrets.SPOTIFAST_UPDATE_SIGNING_KEY }}
-        shell: pwsh
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:SPOTIFAST_UPDATE_SIGNING_KEY)) {
-            throw "Missing secret SPOTIFAST_UPDATE_SIGNING_KEY. Add your Ed25519 PKCS#8 PEM private key in GitHub repository/environment secrets."
-          }
+          gem install native-packages --version 0.17.0 --no-document
+          python3 packaging/release-names.py dist "${{ steps.meta.outputs.tag }}"
           native-packages sign-checksums dist/checksums.txt --public-key assets/update-public-key.hex --key-env SPOTIFAST_UPDATE_SIGNING_KEY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           native-packages verify-checksums dist/checksums.txt --public-key assets/update-public-key.hex
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Collect release artifacts
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force release-assets | Out-Null
-          Copy-Item dist\spotifast-*.msi, dist\spotifast-*.zip, dist\checksums.txt, dist\checksums.txt.sig release-assets\
-          Get-ChildItem release-assets
-
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.has_notes == 'True'
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: release-assets/*
-          name: Spotifast ${{ steps.meta.outputs.tag }}
+          files: dist/*
+          name: Vaultify ${{ steps.meta.outputs.tag }}
           body_path: packaging/release-notes/${{ steps.meta.outputs.tag }}.md
-          generate_release_notes: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-
-      - name: Publish GitHub Release (generated notes)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.has_notes != 'True'
-        uses: softprops/action-gh-release@v3
-        with:
-          files: release-assets/*
-          name: Spotifast ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
