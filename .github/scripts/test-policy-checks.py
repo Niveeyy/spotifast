@@ -260,12 +260,12 @@ class CiScopeTest(unittest.TestCase):
         self.assertEqual(ci_scope.scope("pull_request", ["src/player.rs"], {"all-platforms"}), (True, ci_scope.EVERYTHING))
 
     def test_dependencies_and_ci_test_everywhere(self):
-        for path in ["Cargo.lock", ".cargo/config.toml", ".github/workflows/ci.yml"]:
+        for path in ["Cargo.lock", ".cargo/config.toml", ".github/workflows/ci.yml", ".github/scripts/ci-scope.py"]:
             self.assertEqual(ci_scope.scope("pull_request", [path], set())[1], ci_scope.EVERYTHING)
 
     def test_macos_code_adds_macos(self):
         _code, systems = ci_scope.scope("pull_request", ["src/platform/macos.rs"], set())
-        self.assertIn("macos-latest", systems)
+        self.assertIn(ci_scope.MACOS, systems)
         self.assertNotIn("windows-11-arm", systems)
 
     def test_documentation_alone_tests_on_linux(self):

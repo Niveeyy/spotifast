@@ -23,10 +23,14 @@ import subprocess
 
 LABEL = "all-platforms"
 LINUX = "ubuntu-latest"
+# GitHub often has no free Apple silicon runner for macos-latest and cancels
+# the job after 15 minutes. release.yml builds on the Intel runner as well.
+MACOS = "macos-26-intel"
 PULL_REQUEST = [LINUX, "windows-latest"]
-EVERYTHING = [LINUX, "macos-latest", "windows-latest", "windows-11-arm"]
+EVERYTHING = [LINUX, MACOS, "windows-latest", "windows-11-arm"]
 NO_BUILD = ["docs/*", "*.md", ".github/*"]
-FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs", ".github/workflows/ci.yml"]
+FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs", ".github/workflows/ci.yml",
+        ".github/scripts/ci-scope.py"]
 
 
 def matches(path, globs):
@@ -47,7 +51,7 @@ def scope(event, paths, labels):
         return True, EVERYTHING
     systems = list(PULL_REQUEST)
     if any("macos" in path.lower() for path in paths):
-        systems.insert(1, "macos-latest")
+        systems.insert(1, MACOS)
     return True, systems
 
 
