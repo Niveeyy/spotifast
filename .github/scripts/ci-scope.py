@@ -11,8 +11,9 @@ tested on Linux only (the branding test reads the guide) and skips the Rust
 lints and the Nix package.
 
 A release is checked in full, whatever its last push changed, on the systems
-it ships for. It ships no macOS app at the moment, so a macOS runner that
-never starts cannot hold it. Add macOS to RELEASE when release.yml builds it.
+it ships for. It publishes no macOS app at the moment, so a macOS runner that
+never starts cannot hold it. Add MACOS to RELEASE when release.yml publishes
+one.
 
 Usage: ci-scope.py --repo <owner/name> --event <name> [--pr <number>]
                    [--before <sha> --after <sha>] [--release]
@@ -28,7 +29,10 @@ import subprocess
 LABEL = "all-platforms"
 LINUX = "ubuntu-latest"
 PULL_REQUEST = [LINUX, "windows-latest"]
-EVERYTHING = [LINUX, "macos-latest", "windows-latest", "windows-11-arm"]
+# GitHub often has no free Apple silicon runner for macos-latest and cancels
+# the job after 15 minutes. release.yml builds on this Intel runner too.
+MACOS = "macos-26-intel"
+EVERYTHING = [LINUX, MACOS, "windows-latest", "windows-11-arm"]
 RELEASE = [LINUX, "windows-latest", "windows-11-arm"]
 NO_BUILD = ["docs/*", "*.md", ".github/*"]
 FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs", ".github/workflows/ci.yml"]
@@ -54,7 +58,7 @@ def scope(event, paths, labels, release=False):
         return True, EVERYTHING
     systems = list(PULL_REQUEST)
     if any("macos" in path.lower() for path in paths):
-        systems.insert(1, "macos-latest")
+        systems.insert(1, MACOS)
     return True, systems
 
 
