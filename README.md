@@ -1,47 +1,58 @@
 <p align="center">
-  <img src="docs/assets/images/logo.svg" alt="Spotifast logo" width="88" height="88">
+  <img src="docs/assets/images/logo.svg" alt="Spotifast logo" width="110" height="110">
 </p>
-<h1 align="center">Spotifast — Local Files Fork</h1>
-<p align="center"><strong>Your local songs, right inside your playlists, alongside Spotify Soloist.</strong></p>
 
-<blockquote>
-  <p><strong>This is an unofficial fork, not the original Spotifast.</strong><br>
-  The original project is <a href="https://github.com/crmne/spotifast">crmne/spotifast</a>. Its downloads do <strong>not</strong> include these changes. Please don't report problems with this fork to the original project.</p>
-</blockquote>
+<h1 align="center">Spotifast · Local Files Fork</h1>
 
-<p><strong>Personal project:</strong> I built this for myself and just wanted to share it. I may not update it or respond to bug reports. Use it at your own risk.</p>
+<p align="center"><strong>Your streaming library and your own files, finally in one place.</strong></p>
 
-<h2>What's different</h2>
-<ul>
-  <li>Spotify tracks keep playing through <strong>Spotify Soloist</strong>.</li>
-  <li>Local files already in your playlists play from a folder you choose.</li>
-  <li>The app switches between the two automatically.</li>
-  <li>Supports MP3, FLAC and M4A/MP4.</li>
-  <li>Settings lists local songs that could not be found.</li>
-</ul>
-<p><strong>Status: experimental.</strong> Only tested on Windows.</p>
+<p align="center">
+  <a href="https://github.com/Niveeyy/spotifast/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_x64-1DB954?style=for-the-badge" alt="Download for Windows x64"></a>
+</p>
 
-<h2>Build from source</h2>
-## Download
+<p align="center">
+  <img src="https://img.shields.io/badge/Built_with-Rust-orange" alt="Built with Rust">
+  <img src="https://img.shields.io/badge/Platform-Windows-blue" alt="Windows">
+  <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="MIT license">
+</p>
 
-Get the Windows (x64) installer (`.msi`) from [the latest release](https://github.com/Niveeyy/spotifast/releases/latest). The installer is not code-signed, so Windows SmartScreen may show a warning.
+<p align="center">
+  <img src="docs/fork/main.png" alt="Main window with a playlist and the cover gradient" width="900">
+</p>
 
-Building from source is only needed for development and requires Rust, Git and the Visual Studio Build Tools.
+> **Unofficial fork.** The original project is [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
 
-<h2>First start</h2>
-<ol>
-  <li>Create an app in the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a> with the redirect URI <code>http://127.0.0.1:8989/login</code> and <strong>Web API</strong> ticked.</li>
-  <li>Paste its Client ID into Spotifast and sign in.</li>
-  <li>Set up Spotify Soloist when asked.</li>
-  <li>Choose your local files folder in Settings.</li>
-</ol>
+## ✨ Why this fork?
 
-<h2>Known limitations</h2>
-<ul>
-  <li>Local files are not visible to other Spotify Connect devices.</li>
-  <li>The equalizer does not affect Soloist audio on Windows.</li>
-</ul>
+Some songs never made it to streaming: remixes, rare versions, your own edits. They sit in your playlists, greyed out. This fork plays them right where they belong, next to everything streamed through **Spotify Soloist**, and switches between the two automatically.
 
-<h2>Credits and license</h2>
-<p>Spotifast is the work of its original authors. This fork adds local file playback alongside Soloist, written with the help of AI tools. Licensed under the <a href="LICENSE">MIT License</a>. Not affiliated with Spotify.</p>
-</a>
+## 💿 Your files, as real albums
+
+Local files are grouped into albums using their tags, sorted by disc and track number, with cover art. Click an album or artist name to jump straight to it. Artist pages get their own **Local albums** and **Local songs** sections.
+
+Your music files are only read, never changed.
+
+<p align="center">
+  <img src="docs/fork/album.png" alt="A local album with cover art and numbered tracks" width="49%">
+  <img src="docs/fork/artist.png" alt="An artist page with local albums" width="49%">
+</p>
+
+## 🎨 The whole app takes on the cover
+
+A soft gradient based on the current album cover fills the entire window and fades smoothly between songs. Black and grey covers stay neutral, colourful covers bring their colour. Prefer it plain? Turn it off in Settings.
+
+<p align="center">
+  <img src="docs/fork/gradient.png" alt="The cover gradient with a colourful album" width="900">
+</p>
+
+## 🔧 More improvements
+
+- 🔊 Volume stays put when switching between local and streamed songs
+- 🔤 Futura as the interface font, with Jost as fallback
+- 🖱️ Cleaner hover states and tidier long titles
+- 🔄 In-app updates from this fork’s signed releases
+- 🎵 Plays MP3, FLAC and M4A/MP4
+
+## 🚀 Get started
+
+1. Download the `.msi` from the [latest
