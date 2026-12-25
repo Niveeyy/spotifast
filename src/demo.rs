@@ -19,6 +19,9 @@ use crate::app::{App, RemoteSnapshot};
 use crate::backend::AuthStatus;
 use crate::model::*;
 
+#[cfg(feature = "demo")]
+mod local_library;
+
 fn image(seed: u32) -> Vec<Image> {
     vec![
         Image {
@@ -1564,7 +1567,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             // These paired states capture both outcomes of the collection
             // Shuffle click for the PR visual comparison.
             "shuffle-selected" => {
-                app.apply(Action::SetShuffle(true), &egui::Context::default());
+                app.apply(
+                    Action::SetContextShuffle {
+                        uri: "spotify:playlist:pl0".into(),
+                        shuffle: true,
+                    },
+                    &egui::Context::default(),
+                );
             }
             "shuffle-started" => {
                 app.apply(
@@ -1595,6 +1604,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.local_files =
                     Some(("/home/you/Music".into(), std::sync::Arc::new(uris.into())));
             }
+            "local-playlist" | "local-album" | "local-artist" => local_library::show(app, surface),
             "rtl" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1") {
                     for (item, &(title, artist, album)) in
@@ -2163,6 +2173,9 @@ mod tests {
     use crate::settings::Settings;
     use std::sync::Arc;
 
+    /// Where the floating player starts in a view 800 points tall.
+    const PLAYER_TOP: f32 = 800.0 - crate::theme::PLAYER_BAR_HEIGHT - crate::theme::PLAYER_BAR_GAP;
+
     fn accessible_app(name: &str) -> (egui::Context, App) {
         let root =
             std::env::temp_dir().join(format!("spotifast-a11y-{name}-{}", std::process::id()));
@@ -2189,6 +2202,8 @@ mod tests {
         populate(&mut app);
         // These frames never advance the clock or take pictures.
         app.reveal_theme_changes = false;
+        // Many of these tests work in the sidebar, which starts hidden.
+        app.settings.sidebar_visible = true;
         (ctx, app)
     }
 
@@ -2541,6 +2556,25 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// The sidebar's own control, where a tab above the page has the same name.
+    fn sidebar_node(
+        app: &App,
+        tree: &egui::accesskit::TreeUpdate,
+        label: &str,
+    ) -> egui::accesskit::NodeId {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button
+                    && node.label() == Some(label)
+                    && node
+                        .bounds()
+                        .is_some_and(|rect| rect.x1 <= f64::from(app.settings.sidebar_width))
+            })
+            .unwrap_or_else(|| panic!("missing {label} in the sidebar"))
+            .0
+    }
+
     fn accessible_node(
         tree: &egui::accesskit::TreeUpdate,
         label: &str,
@@ -2856,7 +2890,7 @@ mod tests {
                 .iter()
                 .any(|(_, node)| node.label() == Some("Discover Weekly"))
         );
-        let albums = accessible_node(&tree, "Albums", Role::Button);
+        let albums = sidebar_node(&app, &tree, "Albums");
         accessible_frame(
             &ctx,
             &mut app,
@@ -2869,7 +2903,7 @@ mod tests {
                 .iter()
                 .any(|(_, node)| node.label() == Some("By You"))
         );
-        let playlists = accessible_node(&tree, "Playlists", Role::Button);
+        let playlists = sidebar_node(&app, &tree, "Playlists");
         accessible_frame(
             &ctx,
             &mut app,
@@ -2899,8 +2933,8 @@ mod tests {
             app.locale = locale;
             accessible_frame(&ctx, &mut app, vec![]);
             let tree = accessible_frame(&ctx, &mut app, vec![]);
-            let home = accessible_node(&tree, &gettext(locale, "Home"), Role::Button);
-            let search = accessible_node(&tree, &gettext(locale, "Search"), Role::Button);
+            let home = sidebar_node(&app, &tree, &gettext(locale, "Home"));
+            let search = sidebar_node(&app, &tree, &gettext(locale, "Search"));
             accessible_node(&tree, &gettext(locale, "Create a playlist"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Albums"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Artists"), Role::Button);
@@ -3129,7 +3163,8 @@ mod tests {
 
             app.remote = None;
             assert!(app.now_playing().is_none());
-            let render = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui);
+            let render =
+                |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
             view_frame(&ctx, &mut app, vec![], render);
             let painted = view_frame(&ctx, &mut app, vec![], render);
             for source in ["Nothing playing", "Pick a song, album, or playlist"] {
@@ -3669,7 +3704,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(1280.0, 2200.0),
+                        egui::vec2(1280.0, 3000.0),
                     )),
                     events,
                     ..Default::default()
@@ -3797,11 +3832,7 @@ mod tests {
                                             if podcast {
                                                 crate::ui::show::show(&mut app, ui, "sh0");
                                             } else {
-                                                crate::ui::library::show(
-                                                    &mut app,
-                                                    ui,
-                                                    Page::Episodes,
-                                                );
+                                                crate::ui::library::show(&mut app, ui);
                                             }
                                         });
                                     height = scroll.content_size.y;
@@ -6040,7 +6071,7 @@ mod tests {
 
         // The bar's button is a control: it leaves and comes back, and the
         // backdrop stays out of it.
-        let button = egui::pos2(1280.0 - 16.0 - 15.0, 800.0 - 45.0);
+        let button = egui::pos2(1280.0 - 24.0 - 18.0 - 15.0, PLAYER_TOP + 44.0);
         run(&ctx, &mut app, vec![egui::Event::PointerMoved(button)]);
         run(&ctx, &mut app, pointer_click(button, Primary));
         assert!(app.lyrics_fullscreen.is_none(), "the button leaves");
@@ -6616,8 +6647,8 @@ mod tests {
         assert_eq!(app.is_saved(&now), Some(true));
 
         check_both(&mut app);
-        // The margin at the bar's left edge, beside the cover.
-        let outside = egui::pos2(6.0, 796.0);
+        // The bar's rounded left end, beside the cover.
+        let outside = egui::pos2(32.0, PLAYER_TOP + 44.0);
         // Pressed and released in one frame, as a quick click arrives.
         accessible_frame(
             &ctx,
@@ -6993,7 +7024,7 @@ mod tests {
             }),
             ..LocalState::default()
         };
-        let view = crate::ui::player_bar::show;
+        let view = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
         view_frame(&ctx, &mut app, vec![], view);
         let text = view_frame(&ctx, &mut app, vec![], view);
         let rect = |label: &str| text.iter().find(|(text, _)| text == label).unwrap().1;
@@ -7059,7 +7090,7 @@ mod tests {
             ..LocalState::default()
         };
         app.track_cache.clear();
-        let view = crate::ui::player_bar::show;
+        let view = |app: &mut App, ui: &mut egui::Ui| crate::ui::player_bar::show(app, ui.ctx());
         for cached in [false, true] {
             if cached {
                 // A partial response must not turn working links back into text.
@@ -7177,7 +7208,7 @@ mod tests {
         events: Vec<egui::Event>,
         view: fn(&mut App, &mut egui::Ui),
     ) -> Vec<(String, egui::Rect)> {
-        view_frame_sized(ctx, app, events, view, egui::vec2(1280.0, 2200.0))
+        view_frame_sized(ctx, app, events, view, egui::vec2(1280.0, 3000.0))
     }
 
     fn view_frame_sized(
@@ -7376,7 +7407,7 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             output
@@ -7450,13 +7481,13 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
         };
         draw(&mut app, vec![]);
-        // The margin at the bar's left edge, beside the cover.
-        let empty = egui::pos2(6.0, 796.0);
+        // The bar's rounded left end, beside the cover.
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
         draw(&mut app, pointer_click(empty, egui::PointerButton::Primary));
         assert!(
             app.actions
@@ -7476,7 +7507,10 @@ mod tests {
 
         // The play button, in the middle of the bar, is still the play button.
         app.actions.clear();
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         draw(&mut app, pointer_click(play, egui::PointerButton::Primary));
         assert!(
             !app.actions
@@ -7508,7 +7542,7 @@ mod tests {
                     events: vec![egui::Event::PointerMoved(pos)],
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             fn texts(shape: &egui::epaint::Shape, found: &mut Vec<String>) {
@@ -7530,14 +7564,17 @@ mod tests {
         let tip = "Click to change the visualizer";
 
         // #given the tooltip shown over the empty margin beside the cover
-        let empty = egui::pos2(6.0, 796.0);
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
         for _ in 0..3 {
             draw(&mut app, empty);
         }
         assert!(draw(&mut app, empty).iter().any(|text| text == tip));
 
         // #when the pointer moves onto the play button
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         for _ in 0..3 {
             draw(&mut app, play);
         }
@@ -7582,7 +7619,7 @@ mod tests {
         };
 
         // #given the visualizer's tooltip shown over the empty space
-        let empty = egui::pos2(6.0, 796.0);
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
         for _ in 0..3 {
             draw(&mut app, empty);
         }
@@ -7633,13 +7670,15 @@ mod tests {
                     events: vec![egui::Event::PointerMoved(pos)],
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
-            // The play disc is the bar's only circle this large.
+            // The play disc is the bar's only circle of this size.
             fn discs(shape: &egui::epaint::Shape, found: &mut Vec<egui::Color32>) {
                 match shape {
-                    egui::epaint::Shape::Circle(circle) if circle.radius > 17.0 => {
+                    egui::epaint::Shape::Circle(circle)
+                        if (17.0..21.0).contains(&circle.radius) =>
+                    {
                         found.push(circle.fill);
                     }
                     egui::epaint::Shape::Vec(shapes) => {
@@ -7657,7 +7696,10 @@ mod tests {
         };
 
         // #when the pointer rests on the play button
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
+        let play = egui::pos2(
+            640.0,
+            PLAYER_TOP + crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0,
+        );
         for _ in 0..3 {
             draw(&mut app, play);
         }
@@ -8669,11 +8711,16 @@ mod tests {
         }
         let text = view_frame(ctx, app, vec![], view);
         // Drawing may request page metadata, independently of the menu gesture.
-        app.actions
-            .retain(|action| !matches!(action, Action::RequestPlayCounts(_)));
+        app.actions.retain(|action| {
+            !matches!(
+                action,
+                Action::RequestPlayCounts(_) | Action::PrepareTint(_)
+            )
+        });
         assert!(
             app.actions.is_empty(),
-            "right-click must not navigate or play"
+            "right-click must not navigate or play: {:?}",
+            app.actions
         );
         for label in labels {
             assert!(
@@ -8741,7 +8788,10 @@ mod tests {
                 if let Page::Artist(id) = app.page().clone() {
                     crate::ui::artist::show(app, ui, &id);
                 } else {
-                    crate::ui::library::show(app, ui, app.page().clone());
+                    let shelf = crate::ui::sidebar::page_shelf(app.page()).expect("a shelf");
+                    let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                    app.settings.sidebar_grid = true;
+                    crate::ui::sidebar::page(app, ui, shelf, area);
                 }
             }
             check_card_menu(&mut app, &ctx, view, section, &title, &uri, &labels);
@@ -8872,7 +8922,7 @@ mod tests {
             app.settings.home = serde_json::from_str(&format!(
                 r#"{{"made_for_you":{{"visible":{made_for_you}}},"recommendations":{{"visible":{recommendations}}}}}"#
             )).unwrap();
-            let size = egui::vec2(1280.0, 3200.0);
+            let size = egui::vec2(1280.0, 4600.0);
             view_frame_sized(&ctx, &mut app, vec![], view, size);
             let text = view_frame_sized(&ctx, &mut app, vec![], view, size);
             for (label, expected) in [
@@ -8920,6 +8970,105 @@ mod tests {
                 text.iter().map(|(text, _)| text).collect::<Vec<_>>()
             );
         }
+        app.backend.shutdown();
+    }
+
+    /// The tabs open the library's shelves as pages, and light up for what
+    /// was opened out of them, with no sidebar beside the page.
+    #[test]
+    fn the_tabs_open_the_library_as_pages() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("library-tabs");
+        app.settings.sidebar_visible = false;
+        for (label, page) in [
+            ("Playlists", Page::Playlists),
+            ("Albums", Page::Albums),
+            ("Artists", Page::Artists),
+            ("Podcasts", Page::Podcasts),
+            ("Home", Page::Home),
+        ] {
+            app.library.filter = "left over".into();
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let tab = accessible_node(&tree, label, Role::Button);
+            accessible_frame(
+                &ctx,
+                &mut app,
+                vec![accessible_action(tab, AccessibleAction::Click, None)],
+            );
+            assert_eq!(app.page(), &page);
+            assert!(app.library.filter.is_empty(), "{label} opens unfiltered");
+        }
+        app.open(Page::Playlists);
+        for grid in [false, true] {
+            app.settings.sidebar_grid = grid;
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            for row in ["Liked Songs", "Late night focus"] {
+                accessible_node(&tree, row, Role::Button);
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    /// Home previews the playlist music last came from, asks for its songs
+    /// once, and falls back on Liked Songs.
+    #[test]
+    fn home_previews_the_last_played_playlist() {
+        let (ctx, mut app) = accessible_app("home-last-playlist");
+        let view = crate::ui::home::show;
+        let playing = app.playing_context_uri().expect("a playing playlist");
+        let id = playing
+            .strip_prefix("spotify:playlist:")
+            .unwrap()
+            .to_owned();
+        view_frame(&ctx, &mut app, vec![], view);
+        let text = view_frame(&ctx, &mut app, vec![], view);
+        let heading = text
+            .iter()
+            .find(|(text, _)| text == "Last played playlist")
+            .expect("the section")
+            .1;
+        let below = |text: &[(String, egui::Rect)], wanted: &str| {
+            text.iter()
+                .any(|(text, rect)| text == wanted && rect.top() > heading.top())
+        };
+        let name = app.known_playlist(&id).unwrap().name.clone();
+        assert!(below(&text, &name));
+        let first = app.playlist_pages[&id].items.items[0]
+            .playable()
+            .unwrap()
+            .name()
+            .to_owned();
+        assert!(below(&text, &first));
+        let prepares = |app: &App| {
+            app.actions
+                .iter()
+                .filter(|action| matches!(action, Action::Prepare(_)))
+                .count()
+        };
+        assert_eq!(prepares(&app), 0, "loaded songs are not asked for again");
+
+        app.playlist_pages.remove(&id);
+        app.actions.clear();
+        view_frame(&ctx, &mut app, vec![], view);
+        assert!(app.actions.iter().any(
+            |action| matches!(action, Action::Prepare(Page::Playlist(wanted)) if *wanted == id)
+        ));
+
+        app.remote = None;
+        app.resume_context = None;
+        app.home.recently_played = Loadable::Loaded(Vec::new());
+        let text = view_frame(&ctx, &mut app, vec![], view);
+        let heading = text
+            .iter()
+            .find(|(text, _)| text == "Last played playlist")
+            .expect("the section")
+            .1;
+        assert!(
+            text.iter()
+                .any(|(text, rect)| text == "Liked Songs" && rect.top() > heading.top())
+        );
         app.backend.shutdown();
     }
 
@@ -9019,6 +9168,38 @@ mod tests {
             app.frame_ui(ui);
         });
         output.textures_delta.clear();
+    }
+
+    /// The README's pictures: local songs in a playlist, on their album and
+    /// on their artist's page, with one of them playing.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn a_demo_local_library_shows_in_the_playlist_album_and_artist_page() {
+        let (_, mut app) = accessible_app("local-library");
+        app.backend.set_offline(true);
+
+        apply_flags(&mut app, None, Some("local-artist"));
+        let Page::Artist(id) = app.page().clone() else {
+            panic!("the artist page opens");
+        };
+        let Loadable::Loaded(artist) = &app.artist_pages[&id].artist else {
+            panic!("the artist is loaded");
+        };
+        assert_eq!(app.local_albums_for_artist(&artist.name).len(), 4);
+        assert_eq!(app.local_singles_for_artist(&artist.name).len(), 2);
+        let rows = &app.playlist_pages["pl1"].items.items;
+        assert_eq!(rows.iter().filter(|row| row.is_local).count(), 3);
+        let playing = app.now_playing().unwrap();
+        assert!(playing.playing && playing.uri.starts_with("spotify:local:"));
+
+        apply_flags(&mut app, None, Some("local-album"));
+        let Page::Album(id) = app.page().clone() else {
+            panic!("the album opens");
+        };
+        assert_eq!(app.album_pages[&id].tracks.items.len(), 8);
+
+        apply_flags(&mut app, None, Some("local-playlist"));
+        assert_eq!(app.page(), &Page::Playlist("pl1".into()));
     }
 
     /// The rolled-up player keeps the real analyser, its repaint cadence,
@@ -11187,6 +11368,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.library
             .playlists
             .get_mut()
@@ -11693,7 +11875,7 @@ mod tests {
             frame(&ctx, &mut app);
         }
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11767,7 +11949,7 @@ mod tests {
 
         // Drag the now-playing song from the bottom-left player, same
         // starting point as the equivalent playlist-insert test.
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11837,7 +12019,7 @@ mod tests {
         // close/save buttons and tab chips.
         let end = egui::pos2(1100.0, 300.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12351,7 +12533,7 @@ mod tests {
             &mut app,
             vec![egui::Event::PointerMoved(egui::pos2(
                 start.x,
-                800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                PLAYER_TOP - 14.0,
             ))],
         );
         for _ in 0..400 {
@@ -12452,16 +12634,16 @@ mod tests {
             .find(|(_, node)| {
                 node.role() == Role::Button
                     && node.label() == Some("Queue")
-                    && node.bounds().is_some_and(|bounds| {
-                        bounds.y0 >= f64::from(800.0 - crate::theme::PLAYER_BAR_HEIGHT)
-                    })
+                    && node
+                        .bounds()
+                        .is_some_and(|bounds| bounds.y0 >= f64::from(PLAYER_TOP))
             })
             .expect("the player bar's Queue button")
             .0;
         let button = bounds_of(button);
 
         let drag_to = |app: &mut App, end: egui::Pos2| {
-            let start = egui::pos2(40.0, 755.0);
+            let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
             frame_events(
                 &ctx,
                 app,
@@ -12552,7 +12734,7 @@ mod tests {
         let target_row = row_rect("Queued 1");
         let end = egui::pos2(target_row.left() + 130.0, target_row.top() + 1.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12630,7 +12812,7 @@ mod tests {
         // still appends at the end, ignoring the row it landed on.
         let end = egui::pos2(bounds.x0 as f32 + 130.0, bounds.y0 as f32 + 2.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(70.0, PLAYER_TOP + 44.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12977,6 +13159,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.pinned_contexts =
             vec!["spotify:playlist:pl2".into(), "spotify:playlist:pl4".into()];
         for _ in 0..3 {
@@ -13056,6 +13239,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
         assert!(app.settings.pinned_contexts.is_empty());
         assert!(app.settings.sidebar_order.is_empty());
         for _ in 0..3 {
@@ -13239,7 +13423,7 @@ mod tests {
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let target = row(&tree, "Liked Songs").center();
             app.saved.insert("spotify:track:trk0".into(), false);
-            let source = egui::pos2(40.0, 755.0);
+            let source = egui::pos2(70.0, PLAYER_TOP + 44.0);
             accessible_frame(
                 &ctx,
                 &mut app,
@@ -13344,7 +13528,7 @@ mod tests {
                         let row = row_rect(source_item.name());
                         egui::pos2(row.left() + 80.0, row.center().y)
                     } else {
-                        egui::pos2(40.0, 755.0)
+                        egui::pos2(70.0, PLAYER_TOP + 44.0)
                     };
                     let row = row_rect(&format!("Destination {}", position.min(3)));
                     let end = egui::pos2(
@@ -13814,7 +13998,7 @@ mod tests {
                 &mut app,
                 vec![egui::Event::PointerMoved(egui::pos2(
                     112.0,
-                    800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                    PLAYER_TOP - 14.0,
                 ))],
             );
             for _ in 0..400 {
@@ -14299,6 +14483,7 @@ mod tests {
         );
         app.attach(&ctx);
         populate(&mut app);
+        app.settings.sidebar_visible = true;
 
         // Use the button's actual bounds: the header can gain controls
         // without changing which button this pointer test exercises.
@@ -14724,6 +14909,72 @@ mod tests {
                 app.backend.shutdown();
             }
         }
+    }
+
+    /// The player floats: the page runs on to the window's foot under it, yet
+    /// a click there reaches the player and never the page.
+    #[test]
+    fn the_page_runs_on_under_the_floating_player() {
+        let (ctx, mut app) = accessible_app("floating-player");
+        app.settings.sidebar_visible = false;
+        app.open(Page::LikedSongs);
+        for _ in 0..3 {
+            frame_events(&ctx, &mut app, vec![]);
+        }
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let under = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.label()
+                    .is_some_and(|label| label.starts_with("Play ") && label.contains(','))
+            })
+            .filter_map(|(_, node)| node.bounds())
+            .find(|bounds| bounds.y0 > f64::from(PLAYER_TOP) && bounds.y0 < 790.0)
+            .expect("a row under the player");
+        let pos = egui::pos2(400.0, under.y0 as f32 + 4.0);
+        let layer = ctx.layer_id_at(pos).expect("a layer at the player");
+        assert_eq!(layer.id, egui::Id::unique("floating-player"));
+        // Beside the player the page still answers.
+        assert_ne!(
+            ctx.layer_id_at(egui::pos2(10.0, 760.0))
+                .map(|layer| layer.id),
+            Some(egui::Id::unique("floating-player"))
+        );
+        app.backend.shutdown();
+    }
+
+    /// An upright window opens the queue under the page, which keeps
+    /// the whole width.
+    #[test]
+    fn an_upright_window_opens_the_queue_under_the_page() {
+        let (ctx, mut app) = accessible_app("panel-below");
+        app.settings.sidebar_visible = false;
+        app.show_queue_panel = true;
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1080.0, 1900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            output.textures_delta.clear();
+        }
+        let panel = |name: &str| {
+            egui::containers::panel::PanelState::load(&ctx, crate::ui::root_panel_id(name))
+                .map(|state| state.outer_rect)
+        };
+        assert!(panel("queue-panel").is_none());
+        let below = panel("panel-below").expect("the queue under the page");
+        let player = panel("player-bar").expect("the player");
+        assert_eq!(below.width(), 1080.0);
+        assert_eq!(below.bottom(), player.top());
+        assert!(below.top() > 900.0, "{below:?}");
+        app.backend.shutdown();
     }
 
     #[test]

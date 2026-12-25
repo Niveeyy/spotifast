@@ -229,6 +229,10 @@ no raw network address, adds no
 background request, and is cleared on sign-out. Older session files without
 it remain readable.
 
+Playlists, albums and other collections with Shuffle on are kept in
+`session.json` by their Spotify URIs, the last 1000 chosen. An older session
+file's single Shuffle mode is kept for the collection it was playing.
+
 The last good playlist folder tree is kept in `session.json`, scoped to the
 account that supplied it. This keeps folders visible when local playback is
 temporarily unavailable. Live session data is still required for edit grants.
@@ -407,6 +411,7 @@ main fields are:
 | `sidebar_order` | `[]` | Saved local playlist arrangement, including an unpinned Liked Songs, retained when another sort is selected |
 | `pinned_contexts` | `[]` | Local Library pin order; Liked Songs uses `spotifast:liked-songs`, a local key never sent to Spotify |
 | `liked_songs_pinned` | `true` | Keep Liked Songs in the pin block; older settings place it first until moved |
+| `sidebar_beside_tabs` | `false` | Show the library sidebar beside the page. Older files' `sidebar_visible` is no longer read |
 | `sidebar_compact` | `false` | Names only in the library sidebar, no covers |
 | `sidebar_grid` | `false` | Library entries as responsive cover cards instead of rows |
 | `tracklist_compact` | `false` | One-line track rows without covers |
@@ -538,6 +543,10 @@ demo mode never reads or changes the real login entry.
 titles, some mixed with English, numbers, and brackets.
 `album-discs` puts the songs of `album:alb0` on two discs, to show the disc
 headings.
+`local-playlist`, `local-album` and `local-artist` fill the demo with an
+invented local files folder and open a playlist, an album and an artist page
+that show its songs. The README's pictures are made from them by
+`.github/scripts/readme-screenshots.py`.
 `collection-loading` keeps known collection metadata and placeholder artwork
 visible while replacing the page content, with unfinished controls disabled.
 `home-loading` shows Home while its shelves are still loading.

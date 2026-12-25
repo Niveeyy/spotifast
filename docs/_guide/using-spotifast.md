@@ -194,7 +194,10 @@ the option is disabled when controlling another device. **Add to queue** puts
 songs after those already queued. See [The Queue's Rules](/queue/).
 
 The **Shuffle** button beside **Play** selects the playback order without
-starting the playlist. Select Shuffle first, then press **Play**.
+starting the playlist. Select Shuffle first, then press **Play**. Each
+playlist and album remembers its own choice, also after a restart: turning
+Shuffle on in one leaves it off in the others. The Shuffle button in the
+player bar changes it for what is playing.
 
 When you start a song from a sorted playlist or Liked Songs, it appears in
 the player bar straight away while playback connects. Sorting changes the
@@ -260,6 +263,17 @@ A podcast's **…** menu has the same **Refresh**. It asks Spotify for the
 podcast again instead of reusing the episodes loaded earlier, so new
 episodes appear without restarting Spotifast. The episodes already shown
 stay until the new list arrives.
+
+## Tabs and the library
+
+The tabs above the page open Home and the library's four shelves: Playlists,
+Albums, Artists and Podcasts. Each shelf is a page with its own search, order,
+and a choice of rows or covers. In a narrow window the tabs move to a row of
+their own. Press `Ctrl+B` for the library sidebar as well, for example to drag
+songs onto a playlist.
+
+Home lists the playlist you last played with its first songs. Without one it
+shows Liked Songs.
 
 ## Playing from the sidebar
 
@@ -707,6 +721,11 @@ other two keep their shortcuts, and closing a panel brings the buttons back.
 Moving between displays also updates the minimum for that display's scaling.
 On Windows, reopening the window uses the destination display's scaling
 so a higher scale on the primary display does not enlarge the saved size.
+
+The player floats over the foot of the window and the page runs on underneath
+it. In an upright window, such as on a portrait monitor, the seek bar gets a
+row of its own, and Queue, Lyrics and Listening activity open under the page
+instead of beside it. Drag the panel's top edge to change its height.
 Hover to read the device name or available version; click to open the device
 picker or update window.
 
@@ -791,7 +810,7 @@ volume for Spotifast alone.
 
 The people button in the player bar, beside Queue and Lyrics, opens what the
 people you follow on Spotify are listening to. It takes the place of the
-Queue or Lyrics panel on the right, and they take its place in turn. While
+Queue or Lyrics panel, and they take its place in turn. While
 it is open it refreshes every 15 seconds.
 
 A blue dot on the avatar and bars in place of the time mean the person is

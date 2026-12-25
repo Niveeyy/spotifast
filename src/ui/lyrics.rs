@@ -384,74 +384,77 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             app.show_lyrics_panel,
             ui.available_width(),
         );
-        ui.add_space(window_controls.lyrics_top);
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            theme::text(
-                ui,
-                gettext(app.locale, "Lyrics"),
-                theme::bold(18.0),
-                palette.text,
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::icon_button(
-                    ui,
-                    Icon::X,
-                    18.0,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(app.locale, "Close"),
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::ToggleLyricsPanel);
-                }
-                if theme::icon_button(
-                    ui,
-                    Icon::Expand,
-                    18.0,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(app.locale, "Full screen lyrics"),
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::SetLyricsFullscreen(true));
-                }
-                let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
-                if loaded
-                    && !app.lyrics_following
-                    && theme::pill_button(
-                        ui,
-                        &palette,
-                        &pgettext(app.locale, "lyrics", "Follow"),
-                        false,
-                    )
-                    .clicked()
-                {
-                    app.lyrics_following = true;
-                    app.lyrics_line_shown = None;
-                }
-            });
-        });
-        ui.add_space(8.0);
-        contents(app, ui);
+        panel_contents(app, ui, window_controls.lyrics_top);
     });
     let current_width = response.response.rect.width();
-    if app.settings.accent_from_art {
-        let rect = response.response.rect;
-        ui.painter().vline(
-            rect.left() + 0.5,
-            rect.y_range(),
-            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
-        );
-    }
+    let rect = response.response.rect;
+    super::panel_to_foot(app, ui, rect, rect.left() + 0.5);
     if (app.settings.lyrics_width - current_width).abs() > 1.0
         && super::panel_width_chosen(ui, "lyrics-panel", &fit)
     {
         app.settings.lyrics_width = current_width;
         app.actions.push(Action::SettingsChanged);
     }
+}
+
+/// The lyrics as a panel, `top` points down to clear the window buttons.
+pub(super) fn panel_contents(app: &mut App, ui: &mut egui::Ui, top: f32) {
+    let palette = app.palette;
+    // The panel is see-through and goes on behind the player: fading its rows
+    // into a plain colour would draw a band across it.
+    ui.spacing_mut().scroll.fade.strength = 0.0;
+    ui.add_space(top);
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        theme::text(
+            ui,
+            gettext(app.locale, "Lyrics"),
+            theme::bold(18.0),
+            palette.text,
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::icon_button(
+                ui,
+                Icon::X,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(app.locale, "Close"),
+            )
+            .clicked()
+            {
+                app.actions.push(Action::ToggleLyricsPanel);
+            }
+            if theme::icon_button(
+                ui,
+                Icon::Expand,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(app.locale, "Full screen lyrics"),
+            )
+            .clicked()
+            {
+                app.actions.push(Action::SetLyricsFullscreen(true));
+            }
+            let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
+            if loaded
+                && !app.lyrics_following
+                && theme::pill_button(
+                    ui,
+                    &palette,
+                    &pgettext(app.locale, "lyrics", "Follow"),
+                    false,
+                )
+                .clicked()
+            {
+                app.lyrics_following = true;
+                app.lyrics_line_shown = None;
+            }
+        });
+    });
+    ui.add_space(8.0);
+    contents(app, ui);
 }
 
 fn contents(app: &mut App, ui: &mut egui::Ui) {
@@ -679,7 +682,14 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
         .frame(Frame::new().fill(theme::Palette::dark().window))
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            background(app, ui, rect);
+            // The backdrop goes on behind the floating player.
+            let whole = rect.with_max_y(ui.ctx().content_rect().bottom());
+            let clip = ui.clip_rect();
+            ui.set_clip_rect(whole);
+            ui.painter()
+                .rect_filled(whole, 0.0, theme::Palette::dark().window);
+            background(app, ui, whole);
+            ui.set_clip_rect(clip);
             // The empty space is the backdrop's switch, as the player bar's
             // is its visualizer's. Everything drawn after this takes its own
             // clicks, and a drag is no click.

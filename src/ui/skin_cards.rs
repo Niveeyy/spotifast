@@ -125,7 +125,7 @@ pub fn grid(
             )
         });
         if response.gained_focus() {
-            response.scroll_to_me(None);
+            super::reveal(ui, response.rect);
         }
         if response.clicked() {
             clicked = Some(index);

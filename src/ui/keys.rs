@@ -251,6 +251,8 @@ pub(super) fn scroll_page(ui: &egui::Ui) {
     let content = ui.min_rect();
     let first = content.top();
     let last = (content.bottom() - visible.height()).max(first);
+    // A page is what shows above the player.
+    let step = visible.height() - super::under_player(ui);
     let mut top = visible.top().clamp(first, last);
     let mut handled = false;
     // The events are walked rather than taken with consume_key: consume_key
@@ -271,8 +273,8 @@ pub(super) fn scroll_page(ui: &egui::Ui) {
                 return true;
             }
             top = match key {
-                Key::PageUp => (top - visible.height()).max(first),
-                Key::PageDown => (top + visible.height()).min(last),
+                Key::PageUp => (top - step).max(first),
+                Key::PageDown => (top + step).min(last),
                 Key::Home => first,
                 Key::End => last,
                 _ => return true,

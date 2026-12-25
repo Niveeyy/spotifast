@@ -258,14 +258,72 @@ fn nav_button(
     }
 }
 
+/// The places the tabs lead to.
+const TABS: [(Page, &str); 5] = [
+    (Page::Home, "Home"),
+    (Page::Playlists, "Playlists"),
+    (Page::Albums, "Albums"),
+    (Page::Artists, "Artists"),
+    (Page::Podcasts, "Podcasts"),
+];
+const TAB_GAP: f32 = 6.0;
+
+/// Whether `page` is behind the tab that opens `tab`: the page itself, or
+/// something out of that shelf.
+fn tab_holds(tab: &Page, page: &Page) -> bool {
+    tab == page
+        || match page {
+            Page::Playlist(_) | Page::LikedSongs => *tab == Page::Playlists,
+            Page::Album(_) => *tab == Page::Albums,
+            Page::Artist(_) | Page::ArtistLikedSongs(_) => *tab == Page::Artists,
+            Page::Show(_) | Page::Episodes => *tab == Page::Podcasts,
+            _ => false,
+        }
+}
+
+fn tabs_width(ui: &egui::Ui, locale: crate::i18n::Locale) -> f32 {
+    TABS.iter()
+        .map(|(_, label)| theme::soft_button_width(ui, &gettext(locale, label)) + TAB_GAP)
+        .sum::<f32>()
+        + ITEM_SPACING
+}
+
+/// Whether the tabs stand in the bar itself, leaving the search field its
+/// reading size beside them. Otherwise they take a row of their own below.
+fn tabs_fit(room: f32, controls: f32, tabs: f32) -> bool {
+    room - controls - tabs >= SEARCH_IDEAL
+}
+
+fn tabs(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let page = app.page().clone();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = TAB_GAP;
+        for (tab, label) in &TABS {
+            let label = gettext(app.locale, label);
+            let current = tab_holds(tab, &page);
+            if theme::soft_button(ui, &palette, None, &label, current).clicked() {
+                open_tab(app, tab);
+            }
+        }
+    });
+}
+
+fn open_tab(app: &mut App, tab: &Page) {
+    // What was typed to filter one shelf rarely matches the next.
+    app.library.filter.clear();
+    app.actions.push(Action::Open(tab.clone()));
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
+    let beside = super::panel_beside(app, ui.ctx());
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
-        app.show_queue_panel || app.show_friends_panel,
-        app.show_lyrics_panel,
+        beside && (app.show_queue_panel || app.show_friends_panel),
+        beside && app.show_lyrics_panel,
         width,
     );
     if !app.settings.sidebar_visible {
@@ -277,6 +335,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // its empty parts drag the window.
     let inset = theme::titlebar_inset(ui.ctx());
     let content_height = theme::top_bar_height() + inset;
+    let mut tabs_below = false;
     if fastframe_titlebar::enabled() {
         fastframe_titlebar::drag(
             ui,
@@ -300,28 +359,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         |ui| {
             ui.add_space(super::widgets::PAGE_PADDING);
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
-            if !app.settings.sidebar_visible {
-                if nav_button(
-                    ui,
-                    &palette,
-                    Icon::PanelLeft,
-                    true,
-                    super::keys::platform_shortcut(
-                        &gettext(locale, "Show sidebar (Ctrl+B)"),
-                        &gettext(locale, "Show sidebar (Cmd+B)"),
-                    ),
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::ToggleSidebar);
-                }
-                ui.add_space(2.0);
-            }
-            if !app.settings.sidebar_visible
-                && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
-            {
-                app.actions.push(Action::Open(Page::Home));
-            }
             if nav_button(
                 ui,
                 &palette,
@@ -407,12 +444,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     0.0
                 };
 
-            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.0);
             // What sits before the field: the page padding, the navigation
             // buttons, and any window buttons. The panels beside the page
             // keep room for it (`least_width`).
             let lead = width - ui.available_width() + window_controls.topbar_width;
             ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
+            let room = (ui.available_width() - window_controls.topbar_width).max(0.0);
+            tabs_below = !tabs_fit(
+                room,
+                controls + device_width(false) + update_width(false),
+                tabs_width(ui, locale),
+            );
+            if !tabs_below {
+                tabs(app, ui);
+                ui.add_space(8.0);
+            }
+            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.0);
             let button = ICON_BUTTON_SIZE + ITEM_SPACING;
             let widths = YIELDING.map(|control| match control {
                 Yielding::Settings | Yielding::MiniPlayer => button,
@@ -744,6 +791,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
         },
     );
+    if tabs_below {
+        ui.add_space(-4.0);
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(
+                super::widgets::PAGE_PADDING as i8,
+                0,
+            ))
+            .show(ui, |ui| {
+                let fade = if app.settings.accent_from_art {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.window
+                };
+                super::widgets::chip_row(ui, egui::Id::unique("topbar-tabs"), fade, |ui| {
+                    tabs(app, ui);
+                });
+            });
+        ui.add_space(4.0);
+    }
 }
 
 fn capitalize(text: &str) -> String {
@@ -773,6 +839,34 @@ mod topbar_fit_tests {
         let fit = topbar_fit(room, RIGHT_CONTROLS_WIDTH, labelled, icons);
         let badges = if fit.labels { labelled } else { icons };
         RIGHT_CONTROLS_WIDTH + badges - (room - fit.search)
+    }
+
+    #[test]
+    fn the_tabs_leave_the_bar_before_the_search_field_loses_its_size() {
+        let tabs = 420.0;
+        let enough = RIGHT_CONTROLS_WIDTH + tabs + SEARCH_IDEAL;
+        assert!(tabs_fit(enough, RIGHT_CONTROLS_WIDTH, tabs));
+        assert!(!tabs_fit(enough - 1.0, RIGHT_CONTROLS_WIDTH, tabs));
+        assert!(!tabs_fit(NARROWEST_BAR, RIGHT_CONTROLS_WIDTH, tabs));
+    }
+
+    #[test]
+    fn each_page_lights_the_tab_it_came_from() {
+        let lit = |page: Page| {
+            TABS.iter()
+                .filter(|(tab, _)| tab_holds(tab, &page))
+                .map(|(_, label)| *label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lit(Page::Home), ["Home"]);
+        assert_eq!(lit(Page::LikedSongs), ["Playlists"]);
+        assert_eq!(lit(Page::Playlist("p".into())), ["Playlists"]);
+        assert_eq!(lit(Page::Album("a".into())), ["Albums"]);
+        assert_eq!(lit(Page::Artist("a".into())), ["Artists"]);
+        assert_eq!(lit(Page::ArtistLikedSongs("a".into())), ["Artists"]);
+        assert_eq!(lit(Page::Episodes), ["Podcasts"]);
+        assert!(lit(Page::Settings).is_empty());
+        assert!(lit(Page::Search).is_empty());
     }
 
     #[test]

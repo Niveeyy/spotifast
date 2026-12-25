@@ -29,12 +29,18 @@ Starting and resuming are separate actions. With Shuffle off, a playlist's
 Double-clicking a row starts there, including with Shuffle on. **Play** in
 the player bar resumes the current song at its paused position.
 
-Since 0.10.0, the Shuffle button on a collection page changes the
-global playback mode without starting that collection. It can be selected
-before a playback device is active; the next **Play** uses the selection.
-While another collection plays, toggling Shuffle changes that playback's mode
-without switching to the page's collection. The queue then reflects the new
-play order.
+Shuffle belongs to each playlist, album, artist, radio and Liked Songs on its
+own, and is off until you turn it on there. Spotifast remembers the choice
+across restarts, on this computer only. Songs started from no such collection,
+as from search results or New Releases, share one choice.
+
+The Shuffle button on a collection page sets that collection's choice without
+starting it, also before a playback device is active; its next **Play** uses
+the choice. While another collection plays, its order and its queue stay as
+they are. On the page of the collection that is playing, the button does the
+same as the one in the player bar: it changes the order at once, and the queue
+reflects it. A Shuffle change made in another Spotify app applies to what is
+playing but is not remembered.
 
 Since 0.8.0, starting a playlist in its original order explicitly
 names its first available song from the loaded prefix. If that prefix is not

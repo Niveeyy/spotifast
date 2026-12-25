@@ -75,14 +75,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     #[cfg(feature = "milkdrop")]
     if app.immersive() {
         if lyrics::immersive(app, ui) {
-            player_bar::show(app, ui);
+            player_bar::show(app, ctx);
         }
         lyrics::immersive_click(app, ui);
         // The same overlays the ordinary window draws, from the same function:
         // full screen MilkDrop and lyrics take the whole window, but Cmd+K and
         // every dialog still open over them.
         modals(app, ctx);
-        toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
+        toasts(app, ctx, player_bar::height(ctx) + 16.0);
         return;
     }
     if titlebar_spans_window(cfg!(target_os = "macos"), fastframe_titlebar::enabled()) {
@@ -102,33 +102,144 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.ensure_now_playing_accent();
     }
     paint_client_gradient(app, ui);
-    player_bar::show(app, ui);
+    player_bar::reserve(ui);
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
     } else {
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
         }
-        if app.show_queue_panel {
-            queue::side_panel(app, ui);
-        }
-        if app.show_lyrics_panel {
-            lyrics::side_panel(app, ui);
-        }
-        if app.show_friends_panel {
-            friends::side_panel(app, ui);
+        if panels_below(ctx) {
+            panel_under_page(app, ui);
+        } else {
+            if app.show_queue_panel {
+                queue::side_panel(app, ui);
+            }
+            if app.show_lyrics_panel {
+                lyrics::side_panel(app, ui);
+            }
+            if app.show_friends_panel {
+                friends::side_panel(app, ui);
+            }
         }
         central(app, ui);
     }
+    player_bar::show(app, ctx);
     keep_room_for_panels(app, ctx);
     // The same overlays the immersive branch draws. Both call this one
     // function, so neither can be missing an overlay the other has.
     modals(app, ctx);
     update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale);
-    toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
+    toasts(app, ctx, player_bar::height(ctx) + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
     fastframe_titlebar::resize(ui);
+}
+
+/// Whether a window is clearly taller than it is wide, as on a portrait
+/// monitor. A nearly square one keeps the layout for wide windows.
+fn upright(window: Rect) -> bool {
+    window.height() > window.width() * 1.25
+}
+
+/// Whether the queue, the lyrics and the listening activity open under the
+/// page instead of beside it: an upright window has height to spare, not
+/// width.
+pub(super) fn panels_below(ctx: &Context) -> bool {
+    upright(ctx.content_rect())
+}
+
+/// Whether one of those panels stands beside the page.
+pub(super) fn panel_beside(app: &App, ctx: &Context) -> bool {
+    (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel) && !panels_below(ctx)
+}
+
+/// How much of what `ui` shows lies under the floating player.
+pub(super) fn under_player(ui: &egui::Ui) -> f32 {
+    // Menus and dialogs lie over the player.
+    if ui.layer_id() != egui::LayerId::background() {
+        return 0.0;
+    }
+    let id = Id::unique(("page-foot", ui.ctx().viewport_id()));
+    let foot = ui.ctx().data(|data| data.get_temp::<f32>(id));
+    foot.map_or(0.0, |foot| (ui.clip_rect().bottom() - foot).max(0.0))
+}
+
+/// Scrolls the page until `rect` shows whole, clear of the player over its
+/// foot.
+pub(super) fn reveal(ui: &egui::Ui, rect: Rect) {
+    ui.scroll_to_rect(above_player(ui, rect), None);
+}
+
+/// [`reveal`] without easing.
+pub(super) fn reveal_at_once(ui: &egui::Ui, rect: Rect) {
+    ui.scroll_to_rect_animation(
+        above_player(ui, rect),
+        None,
+        egui::style::ScrollAnimation::none(),
+    );
+}
+
+fn above_player(ui: &egui::Ui, mut rect: Rect) -> Rect {
+    rect.max.y += under_player(ui);
+    rect
+}
+
+/// Carries a side panel's fill, and its line to the page at `edge`, on to
+/// the window's foot behind the floating player.
+fn panel_to_foot(app: &App, ui: &egui::Ui, panel: Rect, edge: f32) {
+    let gradient = app.settings.accent_from_art;
+    let foot = ui.ctx().content_rect().bottom();
+    let below = panel.with_min_y(panel.bottom()).with_max_y(foot);
+    ui.painter()
+        .rect_filled(below, 0.0, app.palette.panel_fill(gradient));
+    if gradient {
+        ui.painter().vline(
+            edge,
+            panel.with_max_y(foot).y_range(),
+            Stroke::new(1.0, app.palette.outline.gamma_multiply(0.45)),
+        );
+    }
+}
+
+/// The open one of the queue, the lyrics and the listening activity on an
+/// upright window: between the page and the player, as tall as the person
+/// drags it.
+fn panel_under_page(app: &mut App, ui: &mut egui::Ui) {
+    let (id, contents): (_, fn(&mut App, &mut egui::Ui, f32)) = if app.show_queue_panel {
+        ("queue-below", queue::panel_contents)
+    } else if app.show_lyrics_panel {
+        ("lyrics-below", lyrics::panel_contents)
+    } else if app.show_friends_panel {
+        ("friends-below", friends::panel_contents)
+    } else {
+        return;
+    };
+    let fill = app.palette.panel_fill(app.settings.accent_from_art);
+    let room = ui.available_height();
+    egui::Panel::bottom("panel-below")
+        .resizable(true)
+        .default_size(room * 0.36)
+        .size_range(room * 0.25..=room * 0.65)
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin {
+            left: widgets::PAGE_PADDING as i8,
+            right: widgets::PAGE_PADDING as i8,
+            top: 8,
+            bottom: 12,
+        }))
+        .show(ui, |ui| {
+            let area = ui.max_rect();
+            ui.painter()
+                .rect_filled(area, CornerRadius::same(widgets::SECTION_RADIUS), fill);
+            let mut panel = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(id)
+                    .max_rect(area.shrink(12.0)),
+            );
+            contents(app, &mut panel, 0.0);
+            ui.advance_cursor_after_rect(area);
+        });
 }
 
 /// Everything drawn over the page, whichever view is under it: the device
@@ -184,7 +295,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     let width = main_min_width(
         topbar::least_width(ctx),
         panels && app.settings.sidebar_visible,
-        panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
+        panels && panel_beside(app, ctx),
         ctx.input(|input| input.viewport().monitor_size.map(|size| size.x)),
     )
     .round();
@@ -362,7 +473,14 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             let page = app.page().clone();
             let overview = matches!(
                 page,
-                Page::Home | Page::Search | Page::Settings | Page::Queue
+                Page::Home
+                    | Page::Search
+                    | Page::Settings
+                    | Page::Queue
+                    | Page::Playlists
+                    | Page::Albums
+                    | Page::Artists
+                    | Page::Podcasts
             );
             // The wash belongs to the page's hero, so it scrolls away with
             // it. The page's offset is known once it has been laid out, so
@@ -400,49 +518,72 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             let page_key = page.encode();
+            // The page runs on under the floating player, down to the
+            // window's edge, unless a panel lies between them.
+            let mut room = ui.available_rect_before_wrap();
+            let window = ui.ctx().content_rect();
+            let player_top = window.bottom() - player_bar::height(ui.ctx());
+            let foot = Id::unique(("page-foot", ui.ctx().viewport_id()));
+            ui.ctx().data_mut(|data| data.insert_temp(foot, player_top));
+            let mut clip = ui.clip_rect();
+            if room.bottom() >= player_top - 1.0 {
+                room.max.y = window.bottom();
+                clip.max.y = window.bottom();
+            }
+            let mut page_ui = ui.new_child(egui::UiBuilder::new().id_salt("page").max_rect(room));
+            page_ui.set_clip_rect(clip);
+            let ui = &mut page_ui;
             let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
             if let Some((_, offset)) = app.restore_scroll.take().filter(|(at, _)| *at == page_key) {
                 area = area.vertical_scroll_offset(offset);
             }
-            let scroll = crate::autoscroll::show(
-                ui,
-                ("page", &page_key),
-                area,
-                egui::Vec2b::new(false, true),
-                |ui| {
-                    Frame::new()
-                        .inner_margin(Margin {
-                            left: widgets::PAGE_PADDING as i8,
-                            right: widgets::PAGE_PADDING as i8,
-                            top: 4,
-                            bottom: 48,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            match page {
-                                Page::Home => home::show(app, ui),
-                                Page::TopSongs => collection::top_songs(app, ui),
-                                Page::NewReleases => new_releases::page(app, ui),
-                                Page::Search => search::show(app, ui),
-                                Page::LikedSongs => collection::liked(app, ui),
-                                Page::Albums | Page::Artists | Page::Podcasts | Page::Episodes => {
-                                    library::show(app, ui, page)
+            let scroll = if let Some(shelf) = sidebar::page_shelf(&page) {
+                sidebar::page(app, ui, shelf, area)
+            } else {
+                crate::autoscroll::show(
+                    ui,
+                    ("page", &page_key),
+                    area,
+                    egui::Vec2b::new(false, true),
+                    |ui| {
+                        Frame::new()
+                            .inner_margin(Margin {
+                                left: widgets::PAGE_PADDING as i8,
+                                right: widgets::PAGE_PADDING as i8,
+                                top: 4,
+                                bottom: 48,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                match page {
+                                    Page::Home => home::show(app, ui),
+                                    Page::TopSongs => collection::top_songs(app, ui),
+                                    Page::NewReleases => new_releases::page(app, ui),
+                                    Page::Search => search::show(app, ui),
+                                    Page::LikedSongs => collection::liked(app, ui),
+                                    Page::Episodes => library::show(app, ui),
+                                    // Drawn above, with scroll areas of their own.
+                                    Page::Playlists
+                                    | Page::Albums
+                                    | Page::Artists
+                                    | Page::Podcasts => {}
+                                    Page::Playlist(id) => collection::playlist(app, ui, &id),
+                                    Page::Album(id) => collection::album(app, ui, &id),
+                                    Page::Artist(id) => artist::show(app, ui, &id),
+                                    Page::ArtistLikedSongs(id) => artist::liked_songs(app, ui, &id),
+                                    Page::Show(id) => show::show(app, ui, &id),
+                                    Page::Radio(seed) => radio::radio(app, ui, &seed),
+                                    Page::Queue => queue::page(app, ui),
+                                    Page::Settings => settings::show(app, ui),
                                 }
-                                Page::Playlist(id) => collection::playlist(app, ui, &id),
-                                Page::Album(id) => collection::album(app, ui, &id),
-                                Page::Artist(id) => artist::show(app, ui, &id),
-                                Page::ArtistLikedSongs(id) => artist::liked_songs(app, ui, &id),
-                                Page::Show(id) => show::show(app, ui, &id),
-                                Page::Radio(seed) => radio::radio(app, ui, &seed),
-                                Page::Queue => queue::page(app, ui),
-                                Page::Settings => settings::show(app, ui),
-                            }
-                        });
-                    if app.dialog.is_none() && !app.show_devices {
-                        keys::scroll_page(ui);
-                    }
-                },
-            );
+                            });
+                        ui.add_space(under_player(ui));
+                        if app.dialog.is_none() && !app.show_devices {
+                            keys::scroll_page(ui);
+                        }
+                    },
+                )
+            };
             app.page_scroll = Some((page_key, scroll.state.clamped_offset().y));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(scrolled_id, scroll.state.clamped_offset().y));

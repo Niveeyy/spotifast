@@ -63,10 +63,10 @@ jobs:
           if grep -qx setting-approved <<< "$labels"; then approved=(--approved); fi
           python3 .github/scripts/check-new-settings.py --base "$BASE" "${approved[@]}"
 
-  # Every repository on the account shares the hosted runners, so a pull
-  # request tests on Linux and Windows, and macOS and Windows on ARM join on
-  # main and when ci-scope.py says the change needs them. A change to the
-  # docs alone skips the Rust lints and the Nix package. This job is not a
+  # GitHub disables Actions on a fork that uses too much compute, so pull
+  # requests and main test on Linux and Windows, and macOS and Windows on ARM
+  # join when ci-scope.py says the change needs them. A change to the docs
+  # alone skips the Rust lints. This job is not a
   # required check, so a skipped one never blocks a merge. After adding the
   # all-platforms label to a pull request, re-run all its jobs.
   scope:
@@ -147,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         # windows-11-arm is the only place the Windows on ARM build is
-        # tested, so it runs on every push to main.
+        # tested. It runs before every release.
         os: ${{ fromJSON(needs.scope.outputs.platforms) }}
     steps:
       - uses: actions/checkout@v7
@@ -303,7 +303,9 @@ jobs:
   nix:
     name: Nix package
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    # By hand only: this took the most compute of all jobs, and no release
+    # ships it. Pushes to main no longer publish it to Cachix either.
+    if: github.event_name == 'workflow_dispatch' && !inputs.release && needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

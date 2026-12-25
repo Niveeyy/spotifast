@@ -248,15 +248,36 @@ impl Palette {
         }
     }
 
+    /// The panel each of Home's sections sits on: a shade darker than the
+    /// page, letting the cover's gradient through.
+    pub fn section_fill(&self) -> Color32 {
+        Color32::from_black_alpha(if self.dark { 77 } else { 12 })
+    }
+
+    /// A tile on a section's panel, at rest and under the pointer. Over the
+    /// gradient it only lightens what shows through.
+    pub fn section_tile(&self, gradient_active: bool, hovered: bool) -> Color32 {
+        match (gradient_active, self.dark, hovered) {
+            (true, true, false) => Color32::from_white_alpha(18),
+            (true, true, true) => Color32::from_white_alpha(34),
+            (true, false, false) => Color32::from_white_alpha(150),
+            (true, false, true) => Color32::from_white_alpha(210),
+            (false, _, false) => self.surface,
+            (false, _, true) => self.surface_hover,
+        }
+    }
+
     /// Slightly stronger neutral backing for the player bar so controls pop clearly.
     pub fn player_bar_fill(&self, gradient_active: bool) -> Color32 {
         if !gradient_active {
             return self.panel;
         }
+        // Pages scroll underneath the player, so it lets only a hint of
+        // them through.
         if self.dark {
-            Color32::from_black_alpha(132)
+            Color32::from_rgba_unmultiplied(20, 20, 20, 247)
         } else {
-            Color32::from_white_alpha(180)
+            Color32::from_white_alpha(247)
         }
     }
 }
@@ -394,7 +415,13 @@ pub const ROW_HEIGHT: f32 = 56.0;
 pub const COMPACT_ROW_HEIGHT: f32 = 48.0;
 /// The compact track list: one line, no cover.
 pub const THIN_ROW_HEIGHT: f32 = 36.0;
+/// The floating player: controls and song beside each other.
 pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
+/// The floating player on an upright window, with the seek bar on a row of
+/// its own.
+pub const PLAYER_BAR_TALL_HEIGHT: f32 = 132.0;
+/// The room between the floating player and the window's foot.
+pub const PLAYER_BAR_GAP: f32 = 16.0;
 /// The narrowest either right-hand panel goes. The queue and the lyrics
 /// take the same edge and swap places there, so a width that suits one
 /// has to suit the other, or the window would jump on the swap.
@@ -999,12 +1026,12 @@ pub fn play_glyph_offset(icon: Icon, icon_size: f32) -> Vec2 {
     }
 }
 
-/// The app's mark, the same picture as the app icon: the polished green
-/// disc with the play triangle, rasterised once per size by
-/// `util::app_icon_rgba` and drawn wherever the app shows its logo.
+/// The app's mark, the same picture as the app icon: the V of music bars on
+/// its gradient, rasterised once per size by `util::app_icon_rgba` and
+/// drawn wherever the app shows its logo.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ppp = ui.ctx().pixels_per_point();
-    // The raster keeps two pixels of margin on each side of the disc.
+    // The raster keeps two pixels of margin on each side of the mark.
     let pixels = (diameter * ppp).round() as usize + 4;
     let id = egui::Id::unique(("spotifast-logo", pixels));
     let texture = ui
@@ -1506,8 +1533,8 @@ pub(crate) mod tests {
         assert!(hover.b() >= 0x3c && hover.b() < 0x50, "{hover:?}");
     }
 
-    /// The logo drawn in the app is the app icon's own picture, not a
-    /// disc in the theme's accent colour: it uploads the icon's pixels.
+    /// The logo drawn in the app is the app icon's own picture, not one
+    /// in the theme's accent colour: it uploads the icon's pixels.
     #[test]
     fn the_logo_in_the_app_is_the_app_icon() {
         // #given the logo drawn 40 points wide at twice the pixel density

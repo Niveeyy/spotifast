@@ -124,6 +124,7 @@ pub enum Page {
     NewReleases,
     Search,
     LikedSongs,
+    Playlists,
     Albums,
     Artists,
     Podcasts,
@@ -148,6 +149,7 @@ impl Page {
             Page::NewReleases => "new-releases".into(),
             Page::Search => "search".into(),
             Page::LikedSongs => "liked".into(),
+            Page::Playlists => "playlists".into(),
             Page::Albums => "albums".into(),
             Page::Artists => "artists".into(),
             Page::Podcasts => "podcasts".into(),
@@ -170,6 +172,7 @@ impl Page {
             "new-releases" => Page::NewReleases,
             "search" => Page::Search,
             "liked" => Page::LikedSongs,
+            "playlists" => Page::Playlists,
             "albums" => Page::Albums,
             "artists" => Page::Artists,
             "podcasts" => Page::Podcasts,
@@ -1385,7 +1388,14 @@ pub enum Action {
     ToggleMute,
     ToggleShuffle,
     CycleRepeat,
+    /// Shuffle for what is playing.
     SetShuffle(bool),
+    /// Shuffle for one playlist, album or other context, playing or not. An
+    /// empty URI means songs that play from no context.
+    SetContextShuffle {
+        uri: String,
+        shuffle: bool,
+    },
     SetRepeat(crate::player::RepeatMode),
     AddToQueue {
         uri: String,
@@ -1547,6 +1557,9 @@ pub enum Action {
     SetTopPeriod(TopPeriod),
     FocusSearch,
     LoadMore(Page),
+    /// Load what a page shows without opening it, as Home does for the
+    /// playlist it previews.
+    Prepare(Page),
     LoadWindow {
         page: Page,
         position: u32,

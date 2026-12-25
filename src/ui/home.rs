@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use egui::{CornerRadius, Rect, Sense, Vec2, pos2, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::{Album, Episode, PlayableItem, Playlist, Show, pick_image};
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::{Action, Loadable, Page, RowContext, TopPeriod};
+use crate::model::{Action, Loadable, Page, RowContext};
 use crate::theme::{self, Icon};
 
 use super::widgets::{self, TrackRow};
@@ -40,23 +40,38 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     ui.add_space(6.0);
-    let greeting = crate::util::greeting(app.locale);
-    theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
-    ui.add_space(12.0);
-    quick_access(app, ui);
-    ui.add_space(16.0);
-
+    widgets::section(ui, &palette, |ui| {
+        ui.add_space(4.0);
+        let greeting = crate::util::greeting(app.locale);
+        theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
+        ui.add_space(8.0);
+        quick_access(app, ui);
+        ui.add_space(8.0);
+    });
+    widgets::section(ui, &palette, |ui| new_releases(app, ui));
+    widgets::section(ui, &palette, |ui| recently_played(app, ui));
+    widgets::section(ui, &palette, |ui| last_played_list(app, ui));
     if app.settings.home.made_for_you.visible {
-        made_for_you(app, ui);
-        top_mixes(app, ui);
+        widgets::section(ui, &palette, |ui| made_for_you(app, ui));
+        widgets::section(ui, &palette, |ui| top_mixes(app, ui));
     }
-    new_releases(app, ui);
-    recently_played(app, ui);
-    podcasts(app, ui);
-    top_artists(app, ui);
-    top_tracks(app, ui);
+    widgets::section(ui, &palette, |ui| podcasts(app, ui));
+    widgets::section(ui, &palette, |ui| top_artists(app, ui));
     if app.settings.home.recommendations.visible {
-        recommendations(app, ui);
+        widgets::section(ui, &palette, |ui| {
+            ui.add_space(8.0);
+            recommendations(app, ui);
+        });
+    }
+    if theme::link(
+        ui,
+        gettext(app.locale, "Your top songs"),
+        theme::semibold(14.0),
+        palette.secondary,
+    )
+    .clicked()
+    {
+        app.actions.push(Action::Open(Page::TopSongs));
     }
 }
 
@@ -193,7 +208,9 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tiles = quick_access_tiles(app);
     let available = ui.available_width();
-    let columns = ((available / 300.0).floor() as usize).clamp(2, 4);
+    // The eight tiles fill whole rows: four across, or two in a window as
+    // narrow as one on a portrait monitor.
+    let columns = if available >= 1040.0 { 4 } else { 2 };
     let gap = 10.0;
     let tile_width = (available - gap * (columns as f32 - 1.0)) / columns as f32;
     let rows = tiles.len().div_ceil(columns);
@@ -223,11 +240,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if ui.is_rect_visible(rect) {
                     let hovered = ui.rect_contains_pointer(rect);
-                    let fill = if hovered {
-                        palette.surface_hover
-                    } else {
-                        palette.surface
-                    };
+                    let fill = palette.section_tile(app.settings.accent_from_art, hovered);
                     ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
                     let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
                     if *liked {
@@ -926,59 +939,249 @@ fn track_list(
     ui.add_space(16.0);
 }
 
-fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let title = gettext(app.locale, "Your top songs");
-    let more = gettext(app.locale, "Show more top songs");
-    let tracks = app.home.top_tracks.clone();
+/// How many songs of the last played playlist Home lists.
+const LAST_LIST_SONGS: usize = 6;
 
-    if theme::link(ui, &*title, theme::bold(17.0), palette.text).clicked() {
-        app.actions.push(Action::Open(Page::TopSongs));
+/// The playlist music last came from: the one playing, or else the newest in
+/// Spotify's play history that Home can name. `None` stands for Liked Songs,
+/// which also fills in for a history without a playlist.
+fn last_played_playlist(app: &App) -> Option<Playlist> {
+    let playing = app.playing_context_uri();
+    let history = app
+        .home
+        .recently_played
+        .get()
+        .into_iter()
+        .flatten()
+        .filter_map(|play| play.context.as_ref())
+        .map(|context| crate::link::canonical_context_uri(&context.uri));
+    for uri in playing.into_iter().chain(history) {
+        if uri.ends_with(":collection") {
+            return None;
+        }
+        if let Some(playlist) = uri
+            .strip_prefix("spotify:playlist:")
+            .and_then(|id| app.known_playlist(id))
+        {
+            return Some(playlist.clone());
+        }
     }
+    None
+}
+
+/// The playlist last played, with its first songs, ready to play or open.
+fn last_played_list(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let playlist = last_played_playlist(app);
+    let page = playlist.as_ref().map_or(Page::LikedSongs, |playlist| {
+        Page::Playlist(playlist.id.clone())
+    });
+    let uri = match &playlist {
+        Some(playlist) => Some(playlist.uri.clone()),
+        None => app
+            .user
+            .as_ref()
+            .map(|user| crate::link::liked_songs_uri(&user.id)),
+    };
+    // Each song with its place in the playlist, past anything Spotify lists
+    // there but cannot name.
+    let (songs, loaded, loading, error, total): (Vec<(usize, PlayableItem)>, _, _, _, _) =
+        match &playlist {
+            Some(playlist) => match app.playlist_pages.get(&playlist.id) {
+                Some(page) => (
+                    page.items
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, item)| Some((index, item.playable()?.clone())))
+                        .take(LAST_LIST_SONGS)
+                        .collect(),
+                    page.items.loaded_once && page.items.base_offset == 0,
+                    page.items.loading,
+                    page.items.error.clone(),
+                    page.items
+                        .total
+                        .or(playlist.tracks.as_ref().map(|tracks| tracks.total)),
+                ),
+                None => (
+                    Vec::new(),
+                    false,
+                    false,
+                    None,
+                    playlist.tracks.as_ref().map(|tracks| tracks.total),
+                ),
+            },
+            None => {
+                let liked = &app.library.liked;
+                (
+                    liked
+                        .items
+                        .iter()
+                        .take(LAST_LIST_SONGS)
+                        .map(|saved| PlayableItem::Track(saved.track.clone()))
+                        .enumerate()
+                        .collect(),
+                    liked.loaded_once,
+                    liked.loading,
+                    liked.error.clone(),
+                    liked.total,
+                )
+            }
+        };
+    if loaded && songs.is_empty() {
+        return;
+    }
+    if !loaded && !loading && error.is_none() && app.network_reachable {
+        app.actions.push(Action::Prepare(page.clone()));
+    }
+
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        theme::section_title(ui, &palette, &gettext(locale, "Last played playlist"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::link(
+                ui,
+                gettext(locale, "Open playlist"),
+                theme::medium(13.0),
+                palette.secondary,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::Open(page.clone()));
+            }
+        });
+    });
     ui.add_space(4.0);
 
-    let labels: Vec<_> = TopPeriod::ALL
-        .iter()
-        .map(|p| (*p, p.label(app.locale)))
-        .collect();
-    let options: Vec<(TopPeriod, &str)> = labels
-        .iter()
-        .map(|(period, label)| (*period, label.as_ref()))
-        .collect();
-    if let Some(period) = widgets::chips(ui, &palette, &options, app.home.top_period) {
-        app.actions.push(Action::SetTopPeriod(period));
+    let name = playlist.as_ref().map_or_else(
+        || gettext(locale, "Liked Songs").into_owned(),
+        |playlist| playlist.name.clone(),
+    );
+    const COVER: f32 = 88.0;
+    let (header, _) = ui.allocate_exact_size(vec2(ui.available_width(), COVER), Sense::hover());
+    let cover = Rect::from_min_size(header.min, Vec2::splat(COVER));
+    match &playlist {
+        Some(playlist) => widgets::paint_cover(
+            ui,
+            &palette,
+            pick_image(&playlist.images, app.art_px(COVER)),
+            cover,
+            10.0,
+            Icon::Music,
+            Some(app.backend.art()),
+        ),
+        None => super::sidebar::liked_cover(ui, cover, 10.0),
+    }
+    let mut buttons = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(header)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    if let Some(uri) = &uri {
+        let context_here = app.playing_context_uri().as_deref() == Some(uri.as_str());
+        let playing_here = context_here && app.believed_playing();
+        if theme::circle_button(
+            &mut buttons,
+            if playing_here {
+                Icon::PauseFilled
+            } else {
+                Icon::PlayFilled
+            },
+            48.0,
+            palette.accent,
+            palette.accent_hover,
+            palette.on_accent,
+            &gettext(locale, if playing_here { "Pause" } else { "Play" }),
+        )
+        .clicked()
+        {
+            if context_here {
+                app.actions.push(Action::TogglePlay);
+            } else {
+                app.actions.push(Action::PlayContext {
+                    uri: uri.clone(),
+                    offset_uri: None,
+                    offset_index: None,
+                });
+            }
+        }
+    }
+    if let Some(uri) = &uri
+        && theme::icon_button(
+            &mut buttons,
+            Icon::Shuffle,
+            20.0,
+            palette.secondary,
+            palette.text,
+            &gettext(locale, "Shuffle play"),
+        )
+        .clicked()
+    {
+        app.actions.push(Action::ShufflePlay(uri.clone()));
+    }
+    let words = Rect::from_min_max(
+        pos2(cover.right() + 16.0, header.top()),
+        pos2(buttons.min_rect().left() - 12.0, header.bottom()),
+    );
+    let painter = ui.painter().with_clip_rect(words.intersect(ui.clip_rect()));
+    crate::bidi::paint_line(
+        &painter,
+        words.left(),
+        words.right(),
+        words.center().y - 11.0,
+        &name,
+        theme::bold(20.0),
+        palette.text,
+    );
+    if let Some(total) = total {
+        crate::bidi::paint_line(
+            &painter,
+            words.left(),
+            words.right(),
+            words.center().y + 14.0,
+            &super::collection::song_count(locale, total),
+            theme::regular(13.0),
+            palette.secondary,
+        );
     }
     ui.add_space(8.0);
 
-    let tracks = match tracks {
-        Loadable::Loaded(tracks) => tracks,
-        Loadable::Loading | Loadable::NotLoaded => {
-            widgets::loading_row(ui, &palette, app.locale);
-            ui.add_space(12.0);
-            return;
-        }
-        Loadable::Failed(message) => {
-            widgets::error_row(ui, app, &message, Some(Page::TopSongs));
-            ui.add_space(12.0);
-            return;
-        }
+    if let Some(error) = &error
+        && songs.is_empty()
+    {
+        widgets::error_row(ui, app, error, Some(page));
+        ui.add_space(8.0);
+        return;
+    }
+    if songs.is_empty() {
+        widgets::skeleton_rows(ui, &palette, locale, LAST_LIST_SONGS);
+        ui.add_space(8.0);
+        return;
+    }
+    let context = match &playlist {
+        Some(playlist) => RowContext::Context {
+            uri: playlist.uri.clone(),
+            editable_playlist: None,
+        },
+        None => RowContext::Uris(
+            app.library
+                .liked
+                .items
+                .iter()
+                .map(|saved| saved.track.uri.clone())
+                .collect::<Vec<_>>()
+                .into(),
+        ),
     };
-
-    let uris: Arc<[String]> = tracks
-        .iter()
-        .map(|track| track.uri.clone())
-        .collect::<Vec<_>>()
-        .into();
-    let context = RowContext::Uris(Arc::clone(&uris));
-    for (index, track) in tracks.iter().take(10).enumerate() {
-        let item = PlayableItem::Track(track.clone());
+    for (index, item) in &songs {
         widgets::track_row(
             ui,
             app,
             TrackRow {
-                index,
+                index: *index,
                 number: None,
-                item: &item,
+                item,
                 context: &context,
                 show_cover: !app.settings.tracklist_compact,
                 show_album: true,
@@ -993,16 +1196,11 @@ fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
                 picked: false,
                 picked_songs: &[],
                 picked_positions: &[],
-                position: None,
+                position: playlist.as_ref().map(|_| *index as u32),
             },
         );
     }
-    if tracks.len() > 10
-        && theme::link(ui, &*more, theme::semibold(14.0), palette.secondary).clicked()
-    {
-        app.actions.push(Action::Open(Page::TopSongs));
-    }
-    ui.add_space(16.0);
+    ui.add_space(8.0);
 }
 
 fn recommendations(app: &mut App, ui: &mut egui::Ui) {
