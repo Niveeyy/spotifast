@@ -1,11 +1,13 @@
-//! The left panel: navigation and Your Library.
+//! Your Library, in the optional left panel and as the pages behind the tabs.
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
-use crate::model::{Action, Dialog, DragEntry, DragTrack, Loadable, Page};
+use crate::model::{
+    Action, AlbumAddTarget, Dialog, DragAlbum, DragEntry, DragTrack, Loadable, Page,
+};
 use crate::settings::{LIKED_SONGS_KEY, LibraryShelf as Filter, LibrarySort};
 use crate::theme::{self, Icon, Palette};
 
@@ -275,6 +277,29 @@ fn finish_entry_interaction(
             });
         }
     }
+    if drop_allowed
+        && (entry.liked || entry.editable)
+        && egui::DragAndDrop::has_payload_of_type::<DragAlbum>(ui.ctx())
+        && let Some(album) = response.dnd_release_payload::<DragAlbum>()
+    {
+        let target = if entry.liked {
+            Some(AlbumAddTarget::LikedSongs)
+        } else if let Page::Playlist(id) = &entry.page {
+            Some(AlbumAddTarget::Playlist {
+                id: id.clone(),
+                name: entry.name.clone(),
+                position: None,
+            })
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            app.actions.push(Action::AddAlbumToTarget {
+                album: album.as_ref().clone(),
+                target,
+            });
+        }
+    }
     theme::focus_ring(ui, response);
     if response.clicked() && !cover_took_click {
         if let Some((folder_id, _, _)) = &entry.folder {
@@ -300,16 +325,22 @@ fn finish_entry_interaction(
     crate::autoscroll::row(ui, response);
 }
 
+fn dragging_playlist_add(ctx: &egui::Context) -> bool {
+    egui::DragAndDrop::has_payload_of_type::<DragTrack>(ctx)
+        || egui::DragAndDrop::has_payload_of_type::<DragAlbum>(ctx)
+}
+
+fn accepts_playlist_add_drop(ctx: &egui::Context, entry: &Entry) -> bool {
+    (entry.liked || entry.editable) && dragging_playlist_add(ctx)
+}
+
 fn liked_entry(app: &App) -> Entry {
-    let subtitle = match app.library.liked.total {
+    let liked_total = app.liked_songs_total();
+    let subtitle = match liked_total {
         Some(total) => app.locale.liked_song_count(total),
         None => gettext(app.locale, "Playlist").into_owned(),
     };
-    let grid_subtitle = app
-        .library
-        .liked
-        .total
-        .map_or_else(String::new, |total| app.locale.song_count(total));
+    let grid_subtitle = liked_total.map_or_else(String::new, |total| app.locale.song_count(total));
     Entry {
         image: None,
         grid_image: None,
@@ -535,7 +566,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let top = 12
         + theme::titlebar_inset(ui.ctx()) as i8
         + super::linux_left_controls_inset(ui.ctx()) as i8;
-    let beside = if app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel {
+    let beside = if super::panel_beside(app, ui.ctx()) {
         theme::SIDE_PANEL_MIN_WIDTH
     } else {
         0.0
@@ -573,14 +604,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     let width = response.response.rect.width();
-    if app.settings.accent_from_art {
-        let rect = response.response.rect;
-        ui.painter().vline(
-            rect.right() - 0.5,
-            rect.y_range(),
-            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
-        );
-    }
+    let rect = response.response.rect;
+    super::panel_to_foot(app, ui, rect, rect.right() - 0.5);
     if (width - app.settings.sidebar_width).abs() > 1.0
         && super::panel_width_chosen(ui, "sidebar", &fit)
     {
@@ -1111,33 +1136,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             {
                 app.actions.push(Action::ToggleSidebar);
             }
-            let grid = app.settings.sidebar_grid;
-            let (icon, label) = if grid {
-                (Icon::LayoutList, gettext(locale, "Show as list"))
-            } else {
-                (Icon::LayoutGrid, gettext(locale, "Show as grid"))
-            };
-            if theme::icon_button(ui, icon, 16.0, palette.secondary, palette.text, &label).clicked()
-            {
-                app.actions.push(Action::SetLibraryGrid(!grid));
-            }
-            // One item never deserved a menu: the plus creates directly.
-            if theme::icon_button(
-                ui,
-                Icon::Plus,
-                16.0,
-                palette.secondary,
-                palette.text,
-                &gettext(locale, "Create a playlist"),
-            )
-            .clicked()
-            {
-                app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
-                    name: String::new(),
-                    public: false,
-                    add_uris: Vec::new(),
-                }));
-            }
+            grid_button(app, ui);
+            create_button(app, ui);
             if theme::icon_button(
                 ui,
                 Icon::Search,
@@ -1196,16 +1196,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     ui.horizontal_wrapped(|ui| {
         sort_menu(app, ui, filter, sort);
         if filter == Filter::Playlists {
-            // Translators: Library filter for playlists created by the signed-in user.
-            let label = gettext(locale, "By You");
-            let by_you = app.settings.library_by_you;
-            let response = theme::soft_button(ui, &palette, None, &label, by_you);
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), by_you, &*label)
-            });
-            if response.clicked() {
-                app.actions.push(Action::SetLibraryByYou(!by_you));
-            }
+            by_you_button(app, ui);
         }
     });
     ui.data_mut(|data| {
@@ -1228,7 +1219,143 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         }
     }
     ui.add_space(6.0);
+    let list = egui::ScrollArea::vertical().auto_shrink([false, false]);
+    shelf(app, ui, filter, sort, Place::Sidebar { grid_art }, list);
+}
 
+/// Where a library shelf is drawn: in the narrow panel, around the artwork
+/// docked over its foot, or across a page of its own.
+#[derive(Clone, Copy)]
+enum Place {
+    Sidebar { grid_art: Option<Rect> },
+    Page,
+}
+
+/// The library shelf a page shows, for the pages that are one.
+pub(crate) fn page_shelf(page: &Page) -> Option<Filter> {
+    match page {
+        Page::Playlists => Some(Filter::Playlists),
+        Page::Albums => Some(Filter::Albums),
+        Page::Artists => Some(Filter::Artists),
+        Page::Podcasts => Some(Filter::Podcasts),
+        _ => None,
+    }
+}
+
+/// The least the page's library filter shrinks to before its row wraps, and
+/// the most it takes.
+const PAGE_FILTER_WIDTH: std::ops::RangeInclusive<f32> = 160.0..=260.0;
+
+/// A library shelf as a page: its title, how to order and filter it, and
+/// everything in it, with the menus, pins, folders and drops the sidebar has.
+pub(crate) fn page(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    filter: Filter,
+    area: egui::ScrollArea,
+) -> egui::scroll_area::ScrollAreaOutput<()> {
+    let palette = app.palette;
+    let locale = app.locale;
+    let sort = selected_sort(app, filter);
+    let title = match filter {
+        Filter::Playlists => gettext(locale, "Playlists"),
+        Filter::Albums => gettext(locale, "Albums"),
+        Filter::Artists => gettext(locale, "Artists"),
+        Filter::Podcasts => gettext(locale, "Podcasts"),
+    };
+    let inset = super::widgets::PAGE_PADDING;
+    Frame::new()
+        .inner_margin(Margin::symmetric(inset as i8, 0))
+        .show(ui, |ui| {
+            ui.add_space(8.0);
+            theme::text(ui, title, theme::bold(30.0), palette.text);
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                super::widgets::search_field(
+                    ui,
+                    &palette,
+                    locale,
+                    egui::Id::unique("library-page-search"),
+                    &mut app.library.filter,
+                    &gettext(locale, "Search in Your Library"),
+                    (ui.available_width() * 0.3)
+                        .clamp(*PAGE_FILTER_WIDTH.start(), *PAGE_FILTER_WIDTH.end()),
+                );
+                sort_menu(app, ui, filter, sort);
+                if filter == Filter::Playlists {
+                    by_you_button(app, ui);
+                }
+                grid_button(app, ui);
+                if filter == Filter::Playlists {
+                    create_button(app, ui);
+                }
+            });
+        });
+    ui.add_space(6.0);
+    shelf(app, ui, filter, sort, Place::Page, area)
+}
+
+/// Shows only the playlists the signed-in user made.
+fn by_you_button(app: &mut App, ui: &mut egui::Ui) {
+    // Translators: Library filter for playlists created by the signed-in user.
+    let label = gettext(app.locale, "By You");
+    let by_you = app.settings.library_by_you;
+    let response = theme::soft_button(ui, &app.palette, None, &label, by_you);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), by_you, &*label)
+    });
+    if response.clicked() {
+        app.actions.push(Action::SetLibraryByYou(!by_you));
+    }
+}
+
+/// Switches the library between rows and covers.
+fn grid_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let grid = app.settings.sidebar_grid;
+    let (icon, label) = if grid {
+        (Icon::LayoutList, gettext(app.locale, "Show as list"))
+    } else {
+        (Icon::LayoutGrid, gettext(app.locale, "Show as grid"))
+    };
+    if theme::icon_button(ui, icon, 16.0, palette.secondary, palette.text, &label).clicked() {
+        app.actions.push(Action::SetLibraryGrid(!grid));
+    }
+}
+
+/// One item never deserved a menu: the plus creates directly.
+fn create_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    if theme::icon_button(
+        ui,
+        Icon::Plus,
+        16.0,
+        palette.secondary,
+        palette.text,
+        &gettext(app.locale, "Create a playlist"),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+            name: String::new(),
+            public: false,
+            add_uris: Vec::new(),
+        }));
+    }
+}
+
+/// The entries of one library shelf in a scroll area of their own.
+fn shelf(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    filter: Filter,
+    sort: LibrarySort,
+    place: Place,
+    area: egui::ScrollArea,
+) -> egui::scroll_area::ScrollAreaOutput<()> {
+    let palette = app.palette;
+    let locale = app.locale;
     // Make sure the selected shelf is loading.
     match filter {
         Filter::Playlists => {}
@@ -1393,13 +1520,25 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     let context_playing = app.believed_playing();
     let current_page = app.page().clone();
 
-    crate::autoscroll::show(
-        ui,
-        "sidebar-list",
-        egui::ScrollArea::vertical().auto_shrink([false, false]),
-        egui::Vec2b::new(false, true),
-        |ui| {
+    let (id, grid_art) = match place {
+        Place::Sidebar { grid_art } => ("sidebar-list", grid_art),
+        Place::Page => (page_list_id(filter), None),
+    };
+    crate::autoscroll::show(ui, id, area, egui::Vec2b::new(false, true), |ui| {
+        // Rows and cards pad themselves, so their contents line up with
+        // the page's title.
+        let margin = match place {
+            Place::Sidebar { .. } => Margin::ZERO,
+            Place::Page => Margin {
+                left: (super::widgets::PAGE_PADDING - LIBRARY_ITEM_PADDING) as i8,
+                right: (super::widgets::PAGE_PADDING - LIBRARY_ITEM_PADDING) as i8,
+                top: 0,
+                bottom: 24,
+            },
+        };
+        Frame::new().inner_margin(margin).show(ui, |ui| {
             if egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx())
+                || egui::DragAndDrop::has_payload_of_type::<DragAlbum>(ui.ctx())
                 || egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx())
             {
                 super::widgets::scroll_during_drag(ui);
@@ -1423,15 +1562,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                 );
             }
             if app.settings.sidebar_grid {
-                library_grid(
-                    app,
-                    ui,
-                    &entries,
-                    filter,
-                    custom_order,
-                    pinned_rows,
-                    grid_art,
-                );
+                library_grid(app, ui, &entries, filter, custom_order, pinned_rows, place);
                 if let Some(page) = more_page {
                     super::widgets::load_more_when_near_end(ui, app, page, true);
                 }
@@ -1451,16 +1582,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
                 ui.clip_rect().contains(*pos) && ui.rect_contains_pointer(ui.clip_rect())
             });
-            // Tracks may drop on Liked Songs or playlists that take songs
-            // from this account.
-            let dragging_song = egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx());
-            let drop_target = dragging_song
+            let dragging_addition = dragging_playlist_add(ui.ctx());
+            let drop_target = dragging_addition
                 .then_some(pointer)
                 .flatten()
                 .map(|pos| ((pos.y - list_top) / row_height).floor())
                 .filter(|row| *row >= 0.0 && *row < entries.len() as f32)
                 .map(|row| row as usize)
-                .filter(|row| entries[*row].liked || entries[*row].editable);
+                .filter(|row| accepts_playlist_add_drop(ui.ctx(), &entries[*row]));
             // Sidebar entries, including Liked Songs, drop between rows.
             let reordering = egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx());
             let reorder_slot = reordering.then_some(pointer).flatten().map(|pos| {
@@ -1475,7 +1604,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     // Prepare the enlarged preview before this row is opened.
                     app.softened_covers.texture(ui.ctx(), &art, image);
                 }
-                let droppable = entry.liked || entry.editable;
+                let droppable = accepts_playlist_add_drop(ui.ctx(), entry);
                 let drop_hover = drop_target == Some(index);
                 let active = entry.folder.is_none() && entry.page == current_page;
                 // Liked Songs has no URI of its own here; Spotify plays it
@@ -1691,8 +1820,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             .image(palette.secondary, 13.0)
                             .paint_at(ui, icon_rect);
                     }
-                    // Rows that cannot take the song step back a little.
-                    if dragging_song && !droppable {
+                    // Rows that cannot accept a song or album step back a little.
+                    if dragging_addition && !droppable {
                         ui.painter().rect_filled(
                             rect,
                             CornerRadius::same(6),
@@ -1732,8 +1861,24 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             if let Some(page) = more_page {
                 super::widgets::load_more_when_near_end(ui, app, page, true);
             }
-        },
-    );
+        });
+        if matches!(place, Place::Page) {
+            ui.add_space(super::under_player(ui));
+        }
+        if matches!(place, Place::Page) && app.dialog.is_none() && !app.show_devices {
+            super::keys::scroll_page(ui);
+        }
+    })
+}
+
+/// Each shelf's page keeps its own scroll position.
+fn page_list_id(filter: Filter) -> &'static str {
+    match filter {
+        Filter::Playlists => "library-page-playlists",
+        Filter::Albums => "library-page-albums",
+        Filter::Artists => "library-page-artists",
+        Filter::Podcasts => "library-page-podcasts",
+    }
 }
 
 const EXPANDED_ART_GAP: f32 = 10.0;
@@ -1752,8 +1897,17 @@ struct GridLayout {
     row_height: f32,
 }
 
-fn grid_layout(width: f32) -> GridLayout {
-    let columns = ((width / GRID_MIN_CARD_WIDTH).floor() as usize).clamp(2, GRID_MAX_COLUMNS);
+/// A page has the room for larger covers than the sidebar, and for as many
+/// columns as fit.
+const PAGE_MIN_CARD_WIDTH: f32 = 160.0;
+
+fn grid_layout(width: f32, place: Place) -> GridLayout {
+    let columns = match place {
+        Place::Sidebar { .. } => {
+            ((width / GRID_MIN_CARD_WIDTH).floor() as usize).clamp(2, GRID_MAX_COLUMNS)
+        }
+        Place::Page => ((width / PAGE_MIN_CARD_WIDTH).floor() as usize).max(2),
+    };
     let card_width = (width / columns as f32).max(1.0);
     let card_height = card_width + GRID_TEXT_HEIGHT;
     GridLayout {
@@ -1808,24 +1962,28 @@ fn library_grid(
     filter: Filter,
     custom_order: bool,
     pinned_rows: usize,
-    grid_art: Option<Rect>,
+    place: Place,
 ) {
     if entries.is_empty() {
         return;
     }
+    let grid_art = match place {
+        Place::Sidebar { grid_art } => grid_art,
+        Place::Page => None,
+    };
     let palette = app.palette;
     let pins = app.settings.library_pins();
     let playing_context = app.playing_context_uri();
     let context_playing = app.believed_playing();
     let current_page = app.page().clone();
-    let layout = grid_layout(ui.available_width());
+    let layout = grid_layout(ui.available_width(), place);
     let origin = ui.cursor().min;
     let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
         ui.clip_rect().contains(*pos)
             && ui.rect_contains_pointer(ui.clip_rect())
             && !grid_art.is_some_and(|art| art.contains(*pos))
     });
-    let dragging_song = egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx());
+    let dragging_addition = dragging_playlist_add(ui.ctx());
     let reordering = egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx());
     let reorder_slot = reordering
         .then_some(pointer)
@@ -1833,6 +1991,25 @@ fn library_grid(
         .map(|pointer| grid_reorder_slot(pointer, origin, layout, entries.len()));
     let row_count = entries.len().div_ceil(layout.columns);
     let grid_id = ui.unique_id().with("library-grid");
+
+    // The library pages scroll through whole screens of covers, so the
+    // ones just out of sight are made ahead.
+    if matches!(place, Place::Page) {
+        super::widgets::warm_covers(
+            ui,
+            app,
+            (row_count, layout.columns),
+            layout.row_height,
+            super::widgets::CARDS_AHEAD,
+            layout.card_width - LIBRARY_ITEM_PADDING * 2.0,
+            |index| {
+                entries
+                    .get(index)
+                    .filter(|entry| !entry.liked && entry.folder.is_none())
+                    .and_then(|entry| entry.grid_image.clone().or_else(|| entry.image.clone()))
+            },
+        );
+    }
 
     super::widgets::virtual_rows(ui, row_count, layout.row_height, |ui, row| {
         ui.horizontal(|ui| {
@@ -1854,7 +2031,7 @@ fn library_grid(
                             entry_is_playing_context(entry, playing_context.as_deref());
                         let playing = context_playing && playing_here;
                         let pinned = pins.iter().any(|key| key == entry.ordering_key());
-                        let droppable = entry.liked || entry.editable;
+                        let droppable = accepts_playlist_add_drop(ui.ctx(), entry);
                         let (rect, response) = ui.allocate_exact_size(
                             vec2(layout.card_width, layout.card_height),
                             Sense::click_and_drag(),
@@ -1971,13 +2148,13 @@ fn library_grid(
                                     Rect::from_center_size(pin_rect.center(), Vec2::splat(12.0)),
                                 );
                             }
-                            if dragging_song && !droppable {
+                            if dragging_addition && !droppable {
                                 ui.painter().rect_filled(
                                     rect,
                                     CornerRadius::same(6),
                                     palette.panel.gamma_multiply(0.5),
                                 );
-                            } else if dragging_song
+                            } else if dragging_addition
                                 && droppable
                                 && pointer.is_some_and(|pos| rect.contains(pos))
                             {
@@ -2643,9 +2820,9 @@ mod ordering_tests {
 
     #[test]
     fn library_grid_adds_columns_as_the_sidebar_grows() {
-        let narrow = grid_layout(230.0);
-        let medium = grid_layout(360.0);
-        let wide = grid_layout(500.0);
+        let narrow = grid_layout(230.0, Place::Sidebar { grid_art: None });
+        let medium = grid_layout(360.0, Place::Sidebar { grid_art: None });
+        let wide = grid_layout(500.0, Place::Sidebar { grid_art: None });
         assert_eq!(narrow.columns, 2);
         assert_eq!(medium.columns, 3);
         assert_eq!(wide.columns, 4);
@@ -2667,7 +2844,7 @@ mod ordering_tests {
 
     #[test]
     fn grid_drop_positions_follow_visual_row_order() {
-        let layout = grid_layout(360.0);
+        let layout = grid_layout(360.0, Place::Sidebar { grid_art: None });
         let origin = pos2(20.0, 40.0);
         assert_eq!(grid_reorder_slot(pos2(21.0, 41.0), origin, layout, 8), 0);
         assert_eq!(

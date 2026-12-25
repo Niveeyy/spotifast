@@ -7,26 +7,30 @@
 <p align="center"><strong>Your streaming library and your own files, finally in one place.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Niveeyy/spotifast/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_x64-1DB954?style=for-the-badge" alt="Download for Windows x64"></a>
+  <a href="https://github.com/Niveeyy/spotifast/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_%7C_Linux_x64-C2187A?style=for-the-badge" alt="Download for Windows and Linux x64"></a>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Built_with-Rust-orange" alt="Built with Rust">
-  <img src="https://img.shields.io/badge/Platform-Windows-blue" alt="Windows">
+  <img src="https://img.shields.io/badge/Platform-Windows_%7C_Linux_(experimental)-blue" alt="Windows, and Linux as an experiment">
   <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="MIT license">
 </p>
 
 <p align="center">
-  <img src="docs/fork/main.png" alt="Main window showing an album and its cover art" width="900">
+  <img src="docs/fork/main.png" alt="A playlist that mixes local files with streamed songs" width="900">
 </p>
 
-> **Unofficial fork.** Vaultify is a fork of [crmne/spotifast](https://github.com/crmne/spotifast). Its downloads do not include these changes. Please don’t report problems with this fork there.
+<p align="center"><sub>All screenshots show sample music with invented artists.</sub></p>
+
+> **Unofficial fork.** Vaultify is built on [crmne/spotifast](https://github.com/crmne/spotifast) and is not affiliated with it or with Spotify. The original app does not include the changes described here, so please don’t report problems with Vaultify there.
 
 ---
 
-## ✨ Why this fork?
+## ✨ Why Vaultify?
 
-Some songs never made it to streaming: remixes, rare versions, your own edits. They sit in your playlists, greyed out. This fork plays them right where they belong, next to everything streamed through **Spotify Soloist**, and switches between the two automatically.
+Some songs never made it to streaming: remixes, rare versions, your own edits. In your playlists they sit greyed out. Vaultify plays them right where they belong, between the songs streamed through **Spotify Soloist**, Spotify’s own player, and switches between the two automatically.
+
+It is a small native desktop app written in Rust, not a website in a window.
 
 ---
 
@@ -37,7 +41,7 @@ Local files are grouped into albums using their tags, sorted by disc and track n
 Your music files are only read, never changed.
 
 <p align="center">
-  <img src="docs/fork/album.png" alt="A local album with numbered tracks" width="900">
+  <img src="docs/fork/album.png" alt="A local album with numbered tracks and cover art" width="900">
 </p>
 
 ### On the artist page, too
@@ -45,7 +49,7 @@ Your music files are only read, never changed.
 Artist pages get their own **Local albums** and **Local songs** sections, right below the official releases.
 
 <p align="center">
-  <img src="docs/fork/artist.png" alt="Local albums on an artist page" width="900">
+  <img src="docs/fork/artist.png" alt="Local albums and local songs on an artist page" width="900">
 </p>
 
 ### 🏷️ Tag your files first
@@ -76,8 +80,8 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🔊 Volume stays put when switching between local and streamed songs
 - 🔤 Futura as the interface font, with Jost as fallback
 - 🖱️ Cleaner hover states and tidier long titles
-- 🔄 In-app updates from this fork’s signed releases
-- 🎵 Plays MP3, FLAC and M4A/MP4
+- 🔄 Updates come from this fork’s own signed releases
+- 🎵 Local files can be MP3, FLAC or M4A/MP4
 
 ---
 
@@ -101,21 +105,21 @@ As of 25 December 2026.
 
 ### 📦 Done, coming with the next release
 
+- **New logo:** a V made of music bars replaces the original app’s green play icon ([#8](https://github.com/Niveeyy/spotifast/pull/8)).
+- **Shuffle:** remembered separately for each playlist and album ([#9](https://github.com/Niveeyy/spotifast/pull/9)).
 - **Links:** help and download links in the app lead to this fork instead of the original app ([#4](https://github.com/Niveeyy/spotifast/pull/4)).
 - **Translations:** the fork credit is available in every language the app supports ([#3](https://github.com/Niveeyy/spotifast/pull/3)).
 - **Safer releases:** a release only goes out once all its checks pass and the Linux app has been started successfully ([#1](https://github.com/Niveeyy/spotifast/pull/1)).
 - **macOS build:** it builds now, but nobody has opened it on a Mac yet, so there is no download ([#2](https://github.com/Niveeyy/spotifast/pull/2)).
+- **Sidebar on German Macs:** the Library heading no longer disappears when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
 
 ### 🚧 In progress
 
 - **New layout:** tabs at the top instead of the sidebar, a new Home, a floating player bar and proper support for vertical monitors. The cover gradient stays ([#6](https://github.com/Niveeyy/spotifast/pull/6)).
-- **New logo:** a V made of music bars replaces the original app’s green play icon ([#8](https://github.com/Niveeyy/spotifast/pull/8)).
-- **Shuffle:** remembered separately for each playlist and album.
-- **macOS fixes:** run the tests on a Mac, and stop a sidebar heading from disappearing there when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
+- **Updates from the original:** playback fixes, a sleep timer, quick search with Ctrl+K and word-by-word lyrics from [crmne/spotifast](https://github.com/crmne/spotifast) ([#10](https://github.com/Niveeyy/spotifast/pull/10)).
 
 ### 🗓️ Planned
 
-- **Updates from the original:** bring in the newer changes from [crmne/spotifast](https://github.com/crmne/spotifast).
 - **New layout, next part:** the album page and search.
 - **Visualizer:** the option to turn off the one in the player bar will always be there for local files. Right now it can be missing until you have streamed a song.
 
@@ -129,22 +133,21 @@ As of 25 December 2026.
 4. Set up Spotify Soloist when asked.
 5. Choose your local music folder in Settings.
 
+### Linux and macOS
+
+The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has an AppImage and a `.tar.gz` for Linux x64. Both are experimental. There is no macOS download yet.
+
 ---
-
-## Linux (experimental, untested)
-
-The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has an AppImage and `.tar.gz` for Linux x64. A macOS build is not available yet.
-
 
 ## ⚠️ Good to know
 
-- This is a personal, experimental project, tested only on Windows (the Linux build is untested). I may not update it or answer bug reports, so use it at your own risk.
+- This is a personal, experimental project, tried out by hand only on Windows. I may not update it or answer bug reports, so use it at your own risk.
 - Local files are not visible to other Spotify Connect devices.
 - The equalizer does not affect Soloist audio on Windows.
 
 ## 🛠️ Build from source
 
-Only needed for development. Requires Rust, Git and the Visual Studio Build Tools.
+Only needed for development. On Windows this requires Rust, Git and the Visual Studio Build Tools.
 
 ```sh
 git clone https://github.com/Niveeyy/spotifast.git
@@ -152,6 +155,8 @@ cd spotifast
 cargo build --release --no-default-features --features soloist-native-audio
 ```
 
+The screenshots above are made automatically from the app’s demo mode, with [one script](.github/scripts/readme-screenshots.py).
+
 ## ❤️ Credits and license
 
-Vaultify is a fork of Spotifast, the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.
+Vaultify is a fork of [Spotifast](https://github.com/crmne/spotifast), the work of [Carmine Paolino](https://github.com/crmne) and its contributors. This fork adds the features above, written with the help of AI tools. Licensed under the [MIT License](LICENSE). Not affiliated with Spotify.

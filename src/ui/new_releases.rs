@@ -125,7 +125,8 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
                 index: 0,
             });
         }
-        let shuffle = app.playing_context_shuffle();
+        // These songs play from no playlist or album of their own.
+        let shuffle = app.context_shuffle("");
         if theme::icon_button(
             ui,
             Icon::Shuffle,
@@ -148,7 +149,10 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         )
         .clicked()
         {
-            app.actions.push(Action::SetShuffle(!shuffle));
+            app.actions.push(Action::SetContextShuffle {
+                uri: String::new(),
+                shuffle: !shuffle,
+            });
         }
         theme::text(
             ui,
@@ -167,6 +171,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
             row_offset: 0,
             pagination: None,
             context: RowContext::Uris(Arc::clone(&uris)),
+            editable_playlist_name: None,
             show_album: true,
             show_cover: true,
             show_added: false,
