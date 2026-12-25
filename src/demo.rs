@@ -9732,6 +9732,48 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// Local files move the player bar's visualizer with Soloist on, before
+    /// it has routed any audio, so the ways to turn it off must be there too.
+    #[test]
+    fn local_files_beside_soloist_keep_the_visualizer_controls() {
+        let (ctx, mut app) = accessible_app("soloist-local-visualizer");
+        app.settings.soloist_enabled = true;
+        app.soloist_audio = false;
+        let title = "Player bar visualizer";
+        let offered = |app: &mut App| {
+            let text = settings_text(&ctx, app, title);
+            text.iter().filter(|label| *label == title).count() > 1
+        };
+        app.settings.local_files_folder = None;
+        assert!(!offered(&mut app), "nothing here can move it");
+
+        app.settings.local_files_folder = Some("/music".into());
+        assert!(offered(&mut app));
+
+        // The margin at the bar's left edge, beside the cover.
+        let empty = egui::pos2(6.0, 796.0);
+        for events in [vec![], pointer_click(empty, egui::PointerButton::Primary)] {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::player_bar::show(&mut app, ui),
+            );
+            output.textures_delta.clear();
+        }
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::CyclePlayerBarVis))
+        );
+        app.backend.shutdown();
+    }
+
     #[cfg(feature = "demo")]
     #[test]
     fn soloist_drives_the_media_player_skin_visualizer() {
