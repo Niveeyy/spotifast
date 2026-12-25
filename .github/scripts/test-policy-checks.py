@@ -252,15 +252,17 @@ class ReviewMediaTest(unittest.TestCase):
 
 
 class CiScopeTest(unittest.TestCase):
-    def test_a_pull_request_tests_on_linux_and_windows(self):
-        self.assertEqual(ci_scope.scope("pull_request", ["src/player.rs"], set()), (True, ci_scope.PULL_REQUEST))
+    def test_pull_requests_and_main_test_on_linux_and_windows(self):
+        for event in ["pull_request", "push"]:
+            for path in ["src/player.rs", ".github/workflows/ci.yml", ".github/scripts/ci-scope.py"]:
+                self.assertEqual(ci_scope.scope(event, [path], set()), (True, ci_scope.PULL_REQUEST))
 
-    def test_main_and_the_label_test_everywhere(self):
-        self.assertEqual(ci_scope.scope("push", ["src/player.rs"], set()), (True, ci_scope.EVERYTHING))
+    def test_a_run_by_hand_and_the_label_test_everywhere(self):
+        self.assertEqual(ci_scope.scope("workflow_dispatch", None, set()), (True, ci_scope.EVERYTHING))
         self.assertEqual(ci_scope.scope("pull_request", ["src/player.rs"], {"all-platforms"}), (True, ci_scope.EVERYTHING))
 
-    def test_dependencies_and_ci_test_everywhere(self):
-        for path in ["Cargo.lock", ".cargo/config.toml", ".github/workflows/ci.yml"]:
+    def test_dependencies_test_everywhere(self):
+        for path in ["Cargo.lock", ".cargo/config.toml"]:
             self.assertEqual(ci_scope.scope("pull_request", [path], set())[1], ci_scope.EVERYTHING)
 
     def test_macos_code_adds_macos(self):
