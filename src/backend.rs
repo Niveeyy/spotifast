@@ -54,11 +54,54 @@ const EPISODE_ACCESS_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long resolving a radio station and its songs may take.
 const RADIO_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The songs in `folder` and its subfolders by the `spotify:local:` URIs
-/// they play for (MP3, FLAC, MP4, M4P, and M4A), plus any audio files that
-/// could not be matched to a Spotify URI.
-fn scan_local_folder(folder: &std::path::Path) -> crate::local_player::ScanResult {
-    crate::local_player::scan_folder(folder)
+/// How often the local files folders are looked over for new songs, and how
+/// soon again once something changed: a song still being exported or copied
+/// is read when its file stops growing.
+const LOCAL_FILES_CHECK: Duration = Duration::from_secs(20);
+const LOCAL_FILES_SETTLE: Duration = Duration::from_secs(3);
+
+/// Scans the local files folders, then again whenever their files change,
+/// until aborted.
+async fn follow_local_files(
+    folder: std::path::PathBuf,
+    own: Vec<crate::local_player::OwnFolder>,
+    check: Duration,
+    settle: Duration,
+    found: impl Fn(crate::local_player::ScanResult),
+) {
+    use crate::local_player::{folder_state, scan_folder};
+
+    let folders = Arc::new((folder, own));
+    let look = || {
+        let folders = Arc::clone(&folders);
+        tokio::task::spawn_blocking(move || folder_state(&folders.0, &folders.1))
+    };
+    let mut scanned = look().await.ok().flatten();
+    loop {
+        let scan = tokio::task::spawn_blocking({
+            let folders = Arc::clone(&folders);
+            move || scan_folder(&folders.0, &folders.1)
+        });
+        let Ok(scan) = scan.await else {
+            return;
+        };
+        found(scan);
+        let mut seen = scanned;
+        loop {
+            tokio::time::sleep(if seen == scanned { check } else { settle }).await;
+            // A folder that cannot be read, on a drive that was unplugged
+            // say, keeps the songs known.
+            let Some(now) = look().await.ok().flatten() else {
+                continue;
+            };
+            let settled = seen == Some(now);
+            seen = Some(now);
+            if settled && seen != scanned {
+                scanned = seen;
+                break;
+            }
+        }
+    }
 }
 /// Newest episodes read from each saved podcast for Home's podcast shelf.
 const HOME_EPISODES_PER_SHOW: u32 = 5;
@@ -863,9 +906,29 @@ pub enum Command {
         selected:
             std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
     },
-    /// Find the songs in the local files folder (MP3, FLAC, MP4, M4P, M4A),
-    /// off the UI thread.
-    ScanLocalFiles(std::path::PathBuf),
+    /// Find the songs in the local files folder and the artist profiles' own
+    /// folders (MP3, FLAC, MP4, M4P, M4A, WAV), off the UI thread, and look
+    /// out for changes there. `None` stops looking.
+    ScanLocalFiles(Option<(std::path::PathBuf, Vec<crate::local_player::OwnFolder>)>),
+    /// Await a picture for the artist profile being edited and keep a copy
+    /// of it in `folder`.
+    ChooseArtistPicture {
+        folder: std::path::PathBuf,
+        request: u64,
+        selected:
+            std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
+    },
+    /// Await the folder of the artist profile being edited.
+    ChooseArtistFolder {
+        request: u64,
+        selected:
+            std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
+    },
+    /// Delete the artist pictures in `folder` that are not in `keep`.
+    ForgetArtistPictures {
+        folder: std::path::PathBuf,
+        keep: std::collections::HashSet<String>,
+    },
     /// Pause Soloist (waiting for acknowledgement) before starting a local
     /// file, so both players never emit sound simultaneously.
     PlayLocalAfterPauseSoloist {
@@ -1151,6 +1214,17 @@ pub struct LyricsRequest {
 pub enum Event {
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
+    /// The picture chosen for the artist profile being edited, by its file
+    /// name; `None` when cancelled.
+    ArtistPictureChosen {
+        request: u64,
+        result: Result<Option<String>, String>,
+    },
+    /// The folder chosen for the artist profile being edited.
+    ArtistFolderChosen {
+        request: u64,
+        folder: Option<std::path::PathBuf>,
+    },
     /// The folder picked in the local files dialog; `None` when cancelled.
     LocalFilesFolderChosen(Option<std::path::PathBuf>),
     /// The songs in `folder`, by the `spotify:local:` URIs they play for,
@@ -1641,6 +1715,34 @@ impl Backend {
             .set_title("Choose the local files folder")
             .pick_folder();
         self.send(Command::ChooseLocalFilesFolder {
+            selected: Box::pin(selected),
+        });
+    }
+
+    pub fn choose_artist_picture(&self, folder: std::path::PathBuf, request: u64) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title("Choose artist picture")
+            .add_filter("JPEG or PNG image", &["jpg", "jpeg", "png"])
+            .pick_file();
+        self.send(Command::ChooseArtistPicture {
+            folder,
+            request,
+            selected: Box::pin(selected),
+        });
+    }
+
+    pub fn choose_artist_folder(&self, request: u64) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title("Choose the folder with your music")
+            .pick_folder();
+        self.send(Command::ChooseArtistFolder {
+            request,
             selected: Box::pin(selected),
         });
     }
@@ -2176,6 +2278,8 @@ struct Worker {
     soloist_generation: u64,
     /// Standalone local audio player used alongside Soloist.
     local_player: Arc<crate::local_player::LocalPlayer>,
+    /// Scans the local files folders and follows their changes.
+    local_files_task: Option<tokio::task::JoinHandle<()>>,
     /// The Soloist key entered this session, kept for later starts in case
     /// the credential store could not save it (#1473). Signing out drops it.
     soloist_session_key: Option<String>,
@@ -2367,6 +2471,7 @@ impl Worker {
             soloist: None,
             soloist_generation: 0,
             local_player,
+            local_files_task: None,
             soloist_session_key: None,
             soloist_prefs: crate::soloist::quality::Prefs::default(),
             soloist_device: None,
@@ -2773,23 +2878,66 @@ impl Worker {
                         waker.wake();
                     });
                 }
-                Command::ScanLocalFiles(folder) => {
+                Command::ScanLocalFiles(folders) => {
+                    // An older scan would answer for folders since replaced.
+                    if let Some(task) = self.local_files_task.take() {
+                        task.abort();
+                    }
+                    let Some((folder, own)) = folders else {
+                        continue;
+                    };
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    self.local_files_task = Some(tokio::spawn(follow_local_files(
+                        folder.clone(),
+                        own,
+                        LOCAL_FILES_CHECK,
+                        LOCAL_FILES_SETTLE,
+                        move |scan| {
+                            let _ = events.send(Event::LocalFiles {
+                                folder: folder.clone(),
+                                uris: Arc::new(scan.uris),
+                                unreadable: Arc::new(scan.unreadable),
+                                index: Arc::new(scan.index),
+                            });
+                            waker.wake();
+                        },
+                    )));
+                }
+                Command::ChooseArtistPicture {
+                    folder,
+                    request,
+                    selected,
+                } => {
                     let events = self.events.clone();
                     let waker = self.waker.clone();
                     tokio::spawn(async move {
-                        let scanned = folder.clone();
-                        let Ok(scan) =
-                            tokio::task::spawn_blocking(move || scan_local_folder(&scanned)).await
-                        else {
-                            return;
+                        let result = match selected.await {
+                            None => Ok(None),
+                            Some(file) => tokio::task::spawn_blocking(move || {
+                                crate::artist_profile::keep_picture(file.path(), &folder).map(Some)
+                            })
+                            .await
+                            .unwrap_or_else(|_| {
+                                Err("Couldn't prepare that image. Try another file.".into())
+                            }),
                         };
-                        let _ = events.send(Event::LocalFiles {
-                            folder,
-                            uris: Arc::new(scan.uris),
-                            unreadable: Arc::new(scan.unreadable),
-                            index: Arc::new(scan.index),
-                        });
+                        let _ = events.send(Event::ArtistPictureChosen { request, result });
                         waker.wake();
+                    });
+                }
+                Command::ChooseArtistFolder { request, selected } => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let folder = selected.await.map(|folder| folder.path().to_path_buf());
+                        let _ = events.send(Event::ArtistFolderChosen { request, folder });
+                        waker.wake();
+                    });
+                }
+                Command::ForgetArtistPictures { folder, keep } => {
+                    tokio::task::spawn_blocking(move || {
+                        crate::artist_profile::forget_pictures(&folder, &keep);
                     });
                 }
                 Command::PlayLocalAfterPauseSoloist {
@@ -11973,5 +12121,39 @@ mod tests {
                 "Removing one copy of a repeated song needs local playback. Try again when connected.",
             ]
         );
+    }
+
+    /// A song exported into a followed folder is found on its own, once it
+    /// has stopped growing.
+    #[tokio::test]
+    async fn a_followed_folder_is_scanned_when_its_songs_change() {
+        let dir = std::env::temp_dir().join(format!("spotifast-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sent, mut scans) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(super::follow_local_files(
+            dir.clone(),
+            Vec::new(),
+            Duration::from_millis(20),
+            Duration::from_millis(20),
+            move |scan| {
+                let _ = sent.send(scan.unreadable.len());
+            },
+        ));
+        let wait = Duration::from_secs(20);
+        assert_eq!(
+            tokio::time::timeout(wait, scans.recv()).await.unwrap(),
+            Some(0)
+        );
+        std::fs::write(dir.join("new.wav"), b"not yet a song").unwrap();
+        assert_eq!(
+            tokio::time::timeout(wait, scans.recv()).await.unwrap(),
+            Some(1)
+        );
+        // Nothing changed since, so nothing is scanned again.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(scans.try_recv().is_err());
+        task.abort();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

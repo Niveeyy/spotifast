@@ -11,6 +11,7 @@ pub mod home;
 mod keys;
 pub mod library;
 mod line;
+pub mod local_artist;
 pub mod login;
 mod lyrics;
 pub mod new_releases;

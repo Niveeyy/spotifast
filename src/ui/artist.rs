@@ -18,6 +18,10 @@ use super::widgets::{self, TrackRow};
 
 /// Draws the artist page and keeps discography loading placeholders in place.
 pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    if id.starts_with(crate::artist_profile::ID_PREFIX) {
+        super::local_artist::show(app, ui, id);
+        return;
+    }
     if !app.artist_pages.contains_key(id) {
         app.ensure_loaded(Page::Artist(id.to_string()));
     }
@@ -291,47 +295,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             if !local_albums.is_empty() {
                 theme::section_title(ui, &palette, &gettext(locale, "Local albums"));
                 ui.add_space(8.0);
-                widgets::grid(ui, |ui| {
-                    for local_album in &local_albums {
-                        let count_label = ngettext(
-                            locale,
-                            "{n} song",
-                            "{n} songs",
-                            local_album.tracks.len() as u32,
-                        )
-                        .replace("{n}", &local_album.tracks.len().to_string());
-                        let subtitle = match &local_album.year {
-                            Some(year) => format!("{year} • {count_label}"),
-                            None => count_label,
-                        };
-                        let context_here =
-                            app.playing_context_uri().as_deref() == Some(local_album.uri.as_str());
-                        let playing_here = context_here && app.believed_playing();
-                        let card = widgets::card(
-                            ui,
-                            app,
-                            local_album.art_url.as_deref(),
-                            &local_album.name,
-                            &subtitle,
-                            widgets::CardCover::square(playing_here),
-                        );
-                        if card.play {
-                            if context_here {
-                                app.actions.push(Action::TogglePlay);
-                            } else {
-                                app.actions.push(Action::PlayContext {
-                                    uri: local_album.uri.clone(),
-                                    offset_uri: None,
-                                    offset_index: None,
-                                });
-                            }
-                        }
-                        if card.clicked {
-                            app.actions
-                                .push(Action::Open(Page::Album(local_album.id.clone())));
-                        }
-                    }
-                });
+                super::local_artist::albums(app, ui, &local_albums);
                 ui.add_space(20.0);
             }
 

@@ -44,6 +44,10 @@ Your music files are only read, never changed.
   <img src="docs/fork/album.png" alt="A local album with numbered tracks and cover art" width="900">
 </p>
 
+### Your own artist profile
+
+Make music yourself? Choose **New artist profile** on the Artists page and give it your name, a picture and the folder with your songs. Everything in that folder, and every file tagged with your name, shows up on a page of your own, and clicking your name leads there instead of to a namesake on Spotify. WAV files without tags work too: the file name becomes the title, the subfolder the album, and a picture in the folder the cover. New songs appear on their own. The profile exists only on your computer.
+
 ### On the artist page, too
 
 Artist pages get their own **Local albums** and **Local songs** sections, right below the official releases.
@@ -81,7 +85,7 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🔤 Futura as the interface font, with Jost as fallback
 - 🖱️ Cleaner hover states and tidier long titles
 - 🔄 Updates come from this fork’s own signed releases
-- 🎵 Local files can be MP3, FLAC or M4A/MP4
+- 🎵 Local files can be MP3, WAV, FLAC or M4A/MP4
 
 ---
 

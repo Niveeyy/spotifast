@@ -58,6 +58,7 @@ fn embedded(path: &Path) -> Embedded {
     ) else {
         return Embedded::default();
     };
+    let mut tagged = wav_tags(path);
     let mut found = Embedded::default();
     let mut front = false;
     let mut read = |metadata: Metadata<'_>| {
@@ -81,6 +82,11 @@ fn embedded(path: &Path) -> Embedded {
                 .filter(|text| !text.trim().is_empty());
         }
     };
+    if let Some(tagged) = &mut tagged
+        && let Some(metadata) = tagged.metadata.get()
+    {
+        read(metadata);
+    }
     if let Some(metadata) = probed.metadata.get() {
         read(metadata);
     }
@@ -88,10 +94,111 @@ fn embedded(path: &Path) -> Embedded {
     found
 }
 
-/// The picture embedded in the local file at `path`, as the image file's
-/// own bytes.
+/// The most of a WAV file's ID3 tag that is read: its cover is in there.
+const MAX_WAV_TAG: u32 = 32 * 1024 * 1024;
+
+/// The ID3 tag of a WAV file. Tag editors keep one, cover included, in a
+/// RIFF chunk of its own that the WAV reader skips over.
+fn wav_id3(path: &Path) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let is_wav = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("wav"));
+    let mut file = is_wav.then(|| File::open(path).ok()).flatten()?;
+    let mut header = [0; 12];
+    file.read_exact(&mut header).ok()?;
+    if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
+        return None;
+    }
+    loop {
+        let mut chunk = [0; 8];
+        file.read_exact(&mut chunk).ok()?;
+        let size = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        if chunk[..4].eq_ignore_ascii_case(b"id3 ") {
+            if size > MAX_WAV_TAG {
+                return None;
+            }
+            let mut tag = Vec::new();
+            file.take(u64::from(size)).read_to_end(&mut tag).ok()?;
+            return tag.starts_with(b"ID3").then_some(tag);
+        }
+        // Chunks start on even offsets.
+        file.seek(SeekFrom::Current(i64::from(size) + i64::from(size % 2)))
+            .ok()?;
+    }
+}
+
+/// Reads a WAV file's ID3 tag, which the probe takes only from the start of
+/// a file: the tag is handed to it ahead of a WAV without any sound.
+pub(crate) fn wav_tags(path: &Path) -> Option<symphonia::core::probe::ProbeResult> {
+    let mut bytes = wav_id3(path)?;
+    bytes.extend(b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend(44_100u32.to_le_bytes());
+    bytes.extend(88_200u32.to_le_bytes());
+    bytes.extend(b"\x02\0\x10\0data\0\0\0\0");
+    symphonia::default::get_probe()
+        .format(
+            &Hint::new(),
+            MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default()),
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()
+}
+
+/// The largest picture file read from beside a song.
+const MAX_PICTURE_FILE: u64 = 20 * 1024 * 1024;
+
+pub(crate) fn is_picture_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["jpg", "jpeg", "png"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+}
+
+fn picture_file(path: &Path) -> Option<Vec<u8>> {
+    let fits = std::fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= MAX_PICTURE_FILE);
+    fits.then(|| std::fs::read(path).ok()).flatten()
+}
+
+/// The picture lying beside the song at `path`: one named like a cover, or
+/// else the only picture in the folder.
+fn folder_picture(path: &Path) -> Option<Vec<u8>> {
+    let mut pictures: Vec<PathBuf> = std::fs::read_dir(path.parent()?)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_picture_file(path))
+        .collect();
+    pictures.sort();
+    let named = ["cover", "folder", "front", "album"]
+        .iter()
+        .find_map(|name| {
+            pictures.iter().find(|picture| {
+                picture
+                    .file_stem()
+                    .is_some_and(|stem| stem.eq_ignore_ascii_case(name))
+            })
+        });
+    match (named, pictures.as_slice()) {
+        (Some(picture), _) | (None, [picture]) => picture_file(picture),
+        _ => None,
+    }
+}
+
+/// The picture of the local file at `path`, as the image file's own bytes:
+/// the one embedded in a song, else the one beside it. A picture file is its
+/// own picture.
 pub fn picture(path: &Path) -> Option<Vec<u8>> {
-    embedded(path).picture
+    if is_picture_file(path) {
+        return picture_file(path);
+    }
+    embedded(path).picture.or_else(|| folder_picture(path))
 }
 
 /// The words for the local file at `path`: a `.lrc` file of the same name

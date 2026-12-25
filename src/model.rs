@@ -1271,6 +1271,8 @@ pub enum Dialog {
         /// left untouched on save unless the switch is used.
         public: Option<bool>,
     },
+    /// Make one of the listener's own artist profiles, or change it.
+    ArtistProfile(Box<ArtistDraft>),
     ConfirmDeletePlaylist {
         id: String,
         name: String,
@@ -1293,6 +1295,21 @@ pub enum Dialog {
     PremiumNeeded,
     /// Introduce personal Spotify apps to eligible listeners once.
     PersonalAppIntro,
+}
+
+/// An artist profile as its dialog has it, saved only when asked to.
+#[derive(Clone, Debug)]
+pub struct ArtistDraft {
+    pub profile: crate::artist_profile::ArtistProfile,
+    /// Whether the profile is saved already, and so can be deleted.
+    pub existing: bool,
+    /// The name being typed that will join the profile's other names.
+    pub alias: String,
+    /// The picture or folder dialog open for it.
+    pub choosing: Option<u64>,
+    pub error: Option<String>,
+    /// Delete was pressed once and waits to be pressed again.
+    pub confirm_delete: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1495,6 +1512,16 @@ pub enum Action {
         add_uris: Vec<String>,
     },
     ChoosePlaylistCover(String),
+    /// Open the dialog for a new artist profile, or for the one by this id.
+    EditArtistProfile(Option<String>),
+    /// Choose the picture of the profile in the dialog.
+    ChooseArtistPicture,
+    /// Choose the folder of the profile in the dialog.
+    ChooseArtistFolder,
+    /// Save the profile in the dialog and open its page.
+    SaveArtistProfile,
+    /// Delete the profile by this id. Its songs stay where they are.
+    DeleteArtistProfile(String),
     UploadPlaylistCover(String),
     UpdatePlaylist {
         id: String,

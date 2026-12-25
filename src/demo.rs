@@ -310,6 +310,75 @@ const DEMO_LOCAL_FOUND: &str = "spotify:local:Demo+Artist:Home+Recordings:Kitche
 #[cfg(feature = "demo")]
 const DEMO_LOCAL_MISSING: &str = "spotify:local:Demo+Artist:Home+Recordings:Lost+Take:203";
 
+/// An artist profile called Demo Artist, with songs of its own.
+#[cfg(feature = "demo")]
+fn demo_own_artist(app: &mut App) {
+    let albums = [
+        ("Night Shift", "2026", 9),
+        ("Underwater", "2025", 11),
+        ("Overlap EP", "2024", 5),
+    ];
+    let song = |title: String, number: u32, album: Option<(usize, &str, &str)>| {
+        let name = album.map_or("", |(_, name, _)| name);
+        let duration_ms = 150_000 + number * 7_000;
+        let uri = crate::local_player::format_local_uri(
+            "Demo Artist",
+            name,
+            &title,
+            u64::from(duration_ms / 1000),
+        );
+        crate::local_player::LocalTrackMeta {
+            uri_key: crate::app::local_file_key(&uri),
+            uri,
+            path: format!("/home/you/Music/Mine/{name}/{number} {title}.wav").into(),
+            title,
+            artist_raw: "Demo Artist".into(),
+            artists: vec!["Demo Artist".into()],
+            album_artist: None,
+            album: album.map(|(_, name, _)| name.to_string()),
+            disc_number: None,
+            track_number: Some(number),
+            year: album.map(|(_, _, year)| year.to_string()),
+            duration_ms,
+            art_url: image(album.map_or(5, |(index, _, _)| index as u32 + 1))
+                .first()
+                .map(|image| image.url.clone())
+                .unwrap_or_default(),
+        }
+    };
+    let mut songs = vec![song("Rough Mix".into(), 1, None)];
+    for (index, (name, year, count)) in albums.into_iter().enumerate() {
+        songs.extend((1..=count).map(|number| {
+            let title = TRACKS[(index * 7 + number as usize) % TRACKS.len()];
+            song(title.to_string(), number, Some((index, name, year)))
+        }));
+    }
+    let uris: std::collections::HashMap<String, std::path::PathBuf> = songs
+        .iter()
+        .map(|song| (song.uri_key.clone(), song.path.clone()))
+        .collect();
+    app.settings.local_files_folder = Some("/home/you/Music".into());
+    app.settings.artist_profiles = vec![crate::artist_profile::ArtistProfile {
+        id: "demo".into(),
+        name: "Demo Artist".into(),
+        aliases: vec!["demo beats".into()],
+        folder: Some("/home/you/Music/Mine".into()),
+        // Shown when the demo's data folder has one.
+        picture: app
+            .dirs
+            .artist_pictures_dir()
+            .join("demo.png")
+            .exists()
+            .then(|| "demo.png".into()),
+    }];
+    app.set_local_library(
+        "/home/you/Music".into(),
+        std::sync::Arc::new(uris.into()),
+        std::sync::Arc::default(),
+        std::sync::Arc::new(crate::local_player::LocalLibraryIndex::build(songs)),
+    );
+}
+
 /// Makes the third and fifth rows of `playlist:pl1` local files.
 #[cfg(feature = "demo")]
 fn demo_local_rows(app: &mut App) {
@@ -1636,6 +1705,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     Some(("/home/you/Music".into(), std::sync::Arc::new(uris.into())));
             }
             "local-playlist" | "local-album" | "local-artist" => local_library::show(app, surface),
+            // The listener's own artist profile with three albums; open it
+            // with `artist:local-artist:demo`.
+            "own-artist" | "own-artist-edit" => {
+                demo_own_artist(app);
+                if surface == "own-artist-edit" {
+                    app.apply(
+                        Action::EditArtistProfile(Some("demo".into())),
+                        &egui::Context::default(),
+                    );
+                }
+            }
+            "own-artist-new" => {
+                app.apply(Action::EditArtistProfile(None), &egui::Context::default())
+            }
             "rtl" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1") {
                     for (item, &(title, artist, album)) in

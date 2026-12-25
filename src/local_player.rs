@@ -31,6 +31,16 @@ use crate::vis::AudioTap;
 const LIBRESPOT_EXTENSIONS: &[&str] = &["mp3", "mp4", "m4p", "flac"];
 /// Extra extensions scanned here so M4A (AAC/ALAC) files match playlist URIs too.
 const EXTRA_EXTENSIONS: &[&str] = &["m4a"];
+/// WAV files, which Spotify's own apps do not list and often lack tags.
+const WAV_EXTENSIONS: &[&str] = &["wav"];
+
+/// A folder whose songs are all one artist's, the listener's own say. What
+/// its files' tags leave out is filled in from their names and folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnFolder {
+    pub path: PathBuf,
+    pub artist: String,
+}
 
 /// Cached result of scanning one `.m4a` file.
 struct CachedM4a {
@@ -281,7 +291,7 @@ impl LocalTrackMeta {
                 .map(|name| {
                     let id = resolve_artist_id(name);
                     crate::api::models::ArtistRef {
-                        uri: id.as_ref().map(|id| format!("spotify:artist:{id}")),
+                        uri: id.as_deref().map(crate::artist_profile::artist_uri),
                         id,
                         name: name.clone(),
                     }
@@ -329,7 +339,7 @@ impl LocalAlbum {
             .map(|name| {
                 let id = resolve_artist_id(name);
                 crate::api::models::ArtistRef {
-                    uri: id.as_ref().map(|id| format!("spotify:artist:{id}")),
+                    uri: id.as_deref().map(crate::artist_profile::artist_uri),
                     id,
                     name: name.clone(),
                 }
@@ -549,7 +559,7 @@ struct CachedMeta {
 
 static META_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedMeta>>> = LazyLock::new(Default::default);
 
-/// Strictly read-only metadata reader for MP3, FLAC, M4A, MP4, and M4P files.
+/// Strictly read-only metadata reader for MP3, WAV, FLAC, M4A, MP4, and M4P files.
 pub fn read_track_meta(path: &Path) -> Option<LocalTrackMeta> {
     let stamp = fs::metadata(path)
         .and_then(|meta| Ok((meta.len(), meta.modified()?)))
@@ -603,6 +613,7 @@ fn read_track_meta_uncached(path: &Path) -> Option<LocalTrackMeta> {
     let mut track_number: Option<u32> = None;
     let mut year: Option<String> = None;
 
+    let mut tagged = crate::local_tags::wav_tags(path);
     let mut read_tags = |meta: symphonia::core::meta::Metadata<'_>| {
         let mut meta = meta;
         let Some(rev) = meta.skip_to_latest() else {
@@ -663,6 +674,11 @@ fn read_track_meta_uncached(path: &Path) -> Option<LocalTrackMeta> {
         }
     };
 
+    if let Some(tagged) = &mut tagged
+        && let Some(meta) = tagged.metadata.get()
+    {
+        read_tags(meta);
+    }
     if let Some(meta) = probed.metadata.get() {
         read_tags(meta);
     }
@@ -732,36 +748,156 @@ pub struct MissingLocalTrack {
     pub playlists: Vec<String>,
 }
 
-/// Scans `folder` and its subfolders for MP3, FLAC, MP4, M4P, and M4A files.
+/// Fills in what the tags of a song in one of the `own` folders leave out:
+/// the folder's artist, the folder a song lies in as its album, and a number
+/// its file name starts with as its place there. Tags always win.
+fn fill_in(meta: &mut LocalTrackMeta, own: &[OwnFolder]) {
+    // The innermost folder, should one lie inside another.
+    let Some(folder) = own
+        .iter()
+        .filter(|folder| meta.path.starts_with(&folder.path))
+        .max_by_key(|folder| folder.path.components().count())
+    else {
+        return;
+    };
+    let stem = meta
+        .path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if meta.title == stem
+        && let Some((number, title)) = numbered_name(&stem)
+    {
+        meta.title = title.to_string();
+        meta.track_number = meta.track_number.or(Some(number));
+    }
+    if meta.album.is_none()
+        && let Some(parent) = meta.path.parent()
+        && parent != folder.path
+        && let Some(name) = parent.file_name()
+    {
+        meta.album = Some(name.to_string_lossy().into_owned());
+        // Guests must not split the folder into an album for each.
+        meta.album_artist
+            .get_or_insert_with(|| folder.artist.clone());
+    }
+    if meta.artists.is_empty() {
+        meta.artist_raw = folder.artist.clone();
+        // Whole: a name with a comma in it is still one artist's.
+        meta.artists = vec![folder.artist.clone()];
+    }
+}
+
+/// Splits "01 Intro", "3 - Intro" or "12. Intro" into the number and the
+/// name. A bare number that may belong to the name, as in "99 Problems",
+/// stays.
+fn numbered_name(stem: &str) -> Option<(u32, &str)> {
+    let digits = stem.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=2).contains(&digits) {
+        return None;
+    }
+    let (number, rest) = stem.split_at(digits);
+    let name = rest.trim_start_matches([' ', '-', '_', '.', ')']);
+    let separator = &rest[..rest.len() - name.len()];
+    let marked = separator.contains(['-', '_', '.', ')'])
+        || (!separator.is_empty() && number.starts_with('0'));
+    (marked && !name.is_empty())
+        .then(|| Some((number.parse().ok()?, name)))
+        .flatten()
+}
+
+/// A song the player's lookup does not know, by the URI made from its tags,
+/// with the gaps filled in where it lies in one of the `own` folders.
+fn own_track(path: &Path, own: &[OwnFolder]) -> Result<LocalTrackMeta, String> {
+    let mut meta =
+        read_track_meta(path).ok_or_else(|| "Unsupported or corrupt audio file".to_string())?;
+    if meta.duration_ms == 0 {
+        return Err("Could not determine duration".to_string());
+    }
+    fill_in(&mut meta, own);
+    if meta.artist_raw.is_empty() {
+        return Err("Missing tags (artist, album, title)".to_string());
+    }
+    let raw = format_local_uri(
+        &meta.artist_raw,
+        meta.album.as_deref().unwrap_or(""),
+        &meta.title,
+        u64::from(meta.duration_ms / 1000),
+    );
+    meta.uri_key = crate::app::local_file_key(&raw);
+    if meta.uri_key.is_empty() {
+        return Err("Could not build Spotify local URI".to_string());
+    }
+    meta.uri = meta.uri_key.clone();
+    Ok(meta)
+}
+
+/// Audio files under one or more folders, each file once.
+#[derive(Default)]
+struct AudioFiles {
+    librespot: Vec<PathBuf>,
+    m4a: Vec<PathBuf>,
+    wav: Vec<PathBuf>,
+}
+
+/// `folder`, then the own folders outside it.
+fn scan_roots(folder: &Path, own: &[OwnFolder]) -> Vec<PathBuf> {
+    let mut roots = vec![folder.to_path_buf()];
+    let mut others: Vec<&PathBuf> = own.iter().map(|folder| &folder.path).collect();
+    // A folder comes before those inside it.
+    others.sort();
+    for other in others {
+        if !roots.iter().any(|root| other.starts_with(root)) {
+            roots.push(other.clone());
+        }
+    }
+    roots
+}
+
+/// Scans `folder`, the `own` folders, and their subfolders for MP3, FLAC,
+/// MP4, M4P, M4A, and WAV files.
 ///
 /// Reuses `librespot_playback::local_file::create_local_file_lookup` so
-/// existing URI matching stays identical, and adds `.m4a` scanning with the
-/// same URI format and modification-time caching.
-pub fn scan_folder(folder: &Path) -> ScanResult {
-    let lookup = librespot_playback::local_file::create_local_file_lookup(&[folder.to_path_buf()]);
+/// existing URI matching stays identical, and adds the files it leaves out
+/// under the same URI format.
+pub fn scan_folder(folder: &Path, own: &[OwnFolder]) -> ScanResult {
+    let roots = scan_roots(folder, own);
+    let lookup = librespot_playback::local_file::create_local_file_lookup(&roots);
     let matched_paths: HashSet<PathBuf> =
         lookup.iter().map(|(_, path)| path.to_path_buf()).collect();
-    // M4A files, which the player's lookup leaves out.
-    let mut m4a_uris: HashMap<String, PathBuf> = HashMap::new();
-    let mut all_librespot_files = Vec::new();
-    let mut m4a_files = Vec::new();
-    if folder.is_dir() {
-        collect_audio_files(folder, &mut all_librespot_files, &mut m4a_files);
+    // The files the player's lookup leaves out.
+    let mut extra: HashMap<String, PathBuf> = HashMap::new();
+    let mut files = AudioFiles::default();
+    for root in &roots {
+        collect_audio_files(root, &mut files);
     }
 
+    let is_own = |path: &Path| own.iter().any(|folder| path.starts_with(&folder.path));
     let mut unreadable = Vec::new();
-    for path in all_librespot_files {
-        if !matched_paths.contains(&path) {
-            unreadable.push((
-                path,
-                "Missing tags (artist, album, title) or duration".to_string(),
-            ));
+    let mut own_tracks: HashMap<PathBuf, LocalTrackMeta> = HashMap::new();
+    let mut take_own = |path: PathBuf, extra: &mut HashMap<String, PathBuf>| {
+        let meta = own_track(&path, own)?;
+        extra
+            .entry(meta.uri.clone())
+            .or_insert_with(|| path.clone());
+        own_tracks.insert(path, meta);
+        Ok::<(), String>(())
+    };
+    for path in files.librespot {
+        if matched_paths.contains(&path)
+            || (is_own(&path) && take_own(path.clone(), &mut extra).is_ok())
+        {
+            continue;
         }
+        unreadable.push((
+            path,
+            "Missing tags (artist, album, title) or duration".to_string(),
+        ));
     }
 
     let mut cache = M4A_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut seen_m4a = HashSet::new();
-    for path in m4a_files {
+    for path in files.m4a {
         seen_m4a.insert(path.clone());
         let stamp = fs::metadata(&path)
             .and_then(|meta| Ok((meta.len(), meta.modified()?)))
@@ -789,23 +925,39 @@ pub fn scan_folder(folder: &Path) -> ScanResult {
         };
         match outcome {
             Ok(uri) => {
-                m4a_uris.entry(uri).or_insert(path);
+                extra.entry(uri).or_insert(path);
             }
-            Err(reason) => unreadable.push((path, reason)),
+            Err(reason) => {
+                if !(is_own(&path) && take_own(path.clone(), &mut extra).is_ok()) {
+                    unreadable.push((path, reason));
+                }
+            }
         }
     }
-    cache.retain(|path, _| seen_m4a.contains(path) || !path.starts_with(folder));
+    cache.retain(|path, _| {
+        seen_m4a.contains(path) || !roots.iter().any(|root| path.starts_with(root))
+    });
+    drop(cache);
+    // After the rest, so a song exported as both plays from the smaller file.
+    for path in files.wav {
+        if let Err(reason) = take_own(path.clone(), &mut extra) {
+            unreadable.push((path, reason));
+        }
+    }
     unreadable.sort_by(|a, b| a.0.cmp(&b.0));
 
     // Build read-only album/artist index from matched files (deduplicated by path).
-    let uris = crate::app::LocalFiles::with_extra(lookup, m4a_uris);
+    let uris = crate::app::LocalFiles::with_extra(lookup, extra);
     let mut seen_paths = HashSet::new();
     let mut meta_list = Vec::new();
     for (uri, path) in uris.iter() {
         if !seen_paths.insert(path.clone()) {
             continue;
         }
-        if let Some(mut meta) = read_track_meta(path) {
+        if let Some(meta) = own_tracks.remove(path) {
+            meta_list.push(meta);
+        } else if let Some(mut meta) = read_track_meta(path) {
+            fill_in(&mut meta, own);
             meta.uri_key = crate::app::local_file_key(uri);
             meta.uri = uri.clone();
             meta_list.push(meta);
@@ -820,14 +972,61 @@ pub fn scan_folder(folder: &Path) -> ScanResult {
     }
 }
 
-fn collect_audio_files(dir: &Path, librespot_out: &mut Vec<PathBuf>, m4a_out: &mut Vec<PathBuf>) {
+/// What the folders hold, by each song's and picture's path, size and time.
+/// `None` while the first cannot be read, a drive that is unplugged say.
+pub fn folder_state(folder: &Path, own: &[OwnFolder]) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    fn walk(dir: &Path, state: &mut u64) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // Like the scan, this follows links.
+            if path.is_dir() {
+                walk(&path, state);
+            } else if is_audio_file(&path) || crate::local_tags::is_picture_file(&path) {
+                let mut hasher = DefaultHasher::new();
+                path.hash(&mut hasher);
+                if let Ok(meta) = fs::metadata(&path) {
+                    (meta.len(), meta.modified().ok()).hash(&mut hasher);
+                }
+                // Folders list in any order.
+                *state = state.wrapping_add(hasher.finish());
+            }
+        }
+    }
+
+    fs::read_dir(folder).ok()?;
+    let mut state = 0;
+    for root in scan_roots(folder, own) {
+        walk(&root, &mut state);
+    }
+    Some(state)
+}
+
+fn is_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            LIBRESPOT_EXTENSIONS
+                .iter()
+                .chain(EXTRA_EXTENSIONS)
+                .chain(WAV_EXTENSIONS)
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
+fn collect_audio_files(dir: &Path, files: &mut AudioFiles) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
         if path.is_dir() {
-            collect_audio_files(&path, librespot_out, m4a_out);
+            collect_audio_files(&path, files);
             continue;
         }
         let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
@@ -835,9 +1034,11 @@ fn collect_audio_files(dir: &Path, librespot_out: &mut Vec<PathBuf>, m4a_out: &m
         };
         let lower = ext.to_ascii_lowercase();
         if LIBRESPOT_EXTENSIONS.contains(&lower.as_str()) {
-            librespot_out.push(path);
+            files.librespot.push(path);
         } else if EXTRA_EXTENSIONS.contains(&lower.as_str()) {
-            m4a_out.push(path);
+            files.m4a.push(path);
+        } else if WAV_EXTENSIONS.contains(&lower.as_str()) {
+            files.wav.push(path);
         }
     }
 }
@@ -1877,6 +2078,168 @@ fn run_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A WAV of `seconds` of silence with `chunks` after its sound.
+    fn wav(seconds: u32, chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut body = b"WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        body.extend(8_000u32.to_le_bytes());
+        body.extend(16_000u32.to_le_bytes());
+        body.extend(b"\x02\0\x10\0data");
+        body.extend((seconds * 16_000).to_le_bytes());
+        body.resize(body.len() + (seconds * 16_000) as usize, 0);
+        for (name, chunk) in chunks {
+            body.extend(*name);
+            body.extend((chunk.len() as u32).to_le_bytes());
+            body.extend(chunk);
+            if chunk.len() % 2 == 1 {
+                body.push(0);
+            }
+        }
+        let mut file = b"RIFF".to_vec();
+        file.extend((body.len() as u32).to_le_bytes());
+        file.extend(body);
+        file
+    }
+
+    /// An ID3v2.3 tag of text `frames` and a front cover.
+    fn id3(frames: &[(&[u8; 4], &str)], cover: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (name, text) in frames {
+            body.extend(*name);
+            body.extend((text.len() as u32 + 1).to_be_bytes());
+            body.extend([0, 0, 0]);
+            body.extend(text.as_bytes());
+        }
+        body.extend(crate::local_tags::tests::apic(3, cover));
+        let size = body.len() as u32;
+        let mut tag = b"ID3\x03\0\0".to_vec();
+        tag.extend([0, 0, (size >> 7) as u8 & 0x7f, size as u8 & 0x7f]);
+        tag.extend(body);
+        tag
+    }
+
+    fn test_folder(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("spotifast-scan-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Untagged songs in the artist's own folder take the artist, the
+    /// subfolder's name and the number in their file name; tags win; and an
+    /// untagged song elsewhere is reported.
+    #[test]
+    fn untagged_songs_in_an_own_folder_are_filled_in() {
+        let dir = test_folder("own");
+        let library = dir.join("library");
+        let mine = dir.join("mine");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(mine.join("Night Shift")).unwrap();
+        fs::write(library.join("stray.wav"), wav(1, &[])).unwrap();
+        fs::write(mine.join("loose.wav"), wav(2, &[])).unwrap();
+        fs::write(mine.join("broken.wav"), b"RIFF").unwrap();
+        let album = mine.join("Night Shift");
+        fs::write(album.join("02 - Last Train.wav"), wav(3, &[])).unwrap();
+        fs::write(album.join("01 Lights Out.WAV"), wav(4, &[])).unwrap();
+        fs::write(album.join("cover.png"), b"beside").unwrap();
+        fs::write(
+            album.join("x.wav"),
+            wav(
+                5,
+                &[
+                    (b"junk", vec![0; 3]),
+                    (
+                        b"id3 ",
+                        id3(
+                            &[(b"TIT2", "Tagged"), (b"TPE1", "Guest"), (b"TRCK", "3/3")],
+                            b"inside",
+                        ),
+                    ),
+                ],
+            ),
+        )
+        .unwrap();
+        let own = [OwnFolder {
+            path: mine.clone(),
+            artist: "Me, Myself".into(),
+        }];
+        let scan = scan_folder(&library, &own);
+
+        let mut unreadable: Vec<_> = scan
+            .unreadable
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_str().unwrap())
+            .collect();
+        unreadable.sort_unstable();
+        assert_eq!(unreadable, ["broken.wav", "stray.wav"]);
+        assert_eq!(scan.uris.len(), 4);
+        assert_eq!(scan.index.albums.len(), 1);
+        let found = scan.index.albums.values().next().unwrap();
+        assert_eq!(found.name, "Night Shift");
+        assert_eq!(found.album_artist, "Me, Myself");
+        let songs: Vec<_> = found
+            .tracks
+            .iter()
+            .map(|song| (song.title.as_str(), song.artist_raw.as_str()))
+            .collect();
+        assert_eq!(
+            songs,
+            [
+                ("Lights Out", "Me, Myself"),
+                ("Last Train", "Me, Myself"),
+                ("Tagged", "Guest"),
+            ]
+        );
+        for song in &found.tracks {
+            assert_eq!(scan.uris.get(&song.uri), Some(song.path.as_path()));
+        }
+        let cover = |song: usize| crate::local_tags::picture(&found.tracks[song].path);
+        assert_eq!(cover(0).as_deref(), Some(&b"beside"[..]));
+        assert_eq!(cover(2).as_deref(), Some(&b"inside"[..]));
+
+        // The player opens and decodes them too.
+        let opened = OpenedTrack::open(&found.tracks[0].path).unwrap();
+        assert_eq!(opened.duration_ms, 4_000);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_number_before_a_file_name_is_its_place() {
+        for (name, expected) in [
+            ("01 Intro", Some((1, "Intro"))),
+            ("3 - Intro", Some((3, "Intro"))),
+            ("12. Intro", Some((12, "Intro"))),
+            ("07_Intro", Some((7, "Intro"))),
+            ("99 Problems", None),
+            ("1999", None),
+            ("808 Drums", None),
+            ("01", None),
+            ("Intro", None),
+        ] {
+            assert_eq!(numbered_name(name), expected, "{name}");
+        }
+    }
+
+    /// The state changes with the songs and pictures, not with other files,
+    /// and an unreachable folder has none.
+    #[test]
+    fn folder_state_follows_songs_and_pictures() {
+        let dir = test_folder("state");
+        let state = || folder_state(&dir, &[]);
+        let empty = state();
+        fs::write(dir.join("notes.txt"), b"x").unwrap();
+        assert_eq!(state(), empty);
+        fs::write(dir.join("a.wav"), b"x").unwrap();
+        let song = state();
+        assert_ne!(song, empty);
+        fs::write(dir.join("a.wav"), b"xy").unwrap();
+        assert_ne!(state(), song);
+        fs::remove_file(dir.join("a.wav")).unwrap();
+        assert_eq!(state(), empty);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(state(), None);
+    }
 
     #[test]
     fn form_urlencode_matches_spotify_local_uris() {

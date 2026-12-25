@@ -1271,6 +1271,12 @@ pub struct App {
     pub local_files_unreadable: std::sync::Arc<Vec<(std::path::PathBuf, String)>>,
     /// Tag-grouped local albums and artist index (read-only).
     pub local_index: std::sync::Arc<crate::local_player::LocalLibraryIndex>,
+    /// What each of the listener's own artist profiles holds, by its id.
+    pub artist_music: HashMap<String, std::sync::Arc<crate::artist_profile::Music>>,
+    /// Counts changes to `artist_music`, for the tables drawn from it.
+    pub artist_music_revision: u64,
+    /// The latest picture or folder dialog of the artist profile dialog.
+    artist_request: u64,
     /// Verified exact-name Spotify artist IDs for local file artists.
     /// `Some(Some(id))` = exact match, `Some(None)` = no exact match found.
     pub local_artist_ids: HashMap<String, Option<String>>,
@@ -2058,6 +2064,9 @@ impl App {
             local_files: None,
             local_files_unreadable: std::sync::Arc::default(),
             local_index: std::sync::Arc::default(),
+            artist_music: HashMap::new(),
+            artist_music_revision: 0,
+            artist_request: 0,
             local_artist_ids: HashMap::new(),
             local_artist_pending: std::collections::HashSet::new(),
             hybrid_playlist: None,
@@ -2157,8 +2166,8 @@ impl App {
             pixels_per_point: 1.0,
         };
         app.local.volume = app.settings.volume;
-        if let Some(folder) = app.settings.local_files_folder() {
-            app.backend.send(Command::ScanLocalFiles(folder));
+        if app.settings.local_files_folder().is_some() {
+            app.scan_local_files();
         }
         // What was played here is on disk and needs nothing from the
         // network, so the tab has rows before Spotify has answered.
@@ -3915,22 +3924,16 @@ impl App {
                 } => {
                     // A scan of a folder since replaced says nothing now.
                     if self.settings.local_files_folder().as_ref() == Some(&folder) {
-                        self.local_files = Some((folder, uris));
-                        self.local_files_unreadable = unreadable;
-                        self.local_index = index;
-                        // Refresh any open local album page so re-scans take effect immediately.
-                        let local_ids: Vec<String> = self
-                            .album_pages
-                            .keys()
-                            .filter(|id| id.starts_with(crate::local_player::LOCAL_ALBUM_ID_PREFIX))
-                            .cloned()
-                            .collect();
-                        for id in local_ids {
-                            self.populate_local_album_page(&id);
-                        }
+                        self.set_local_library(folder, uris, unreadable, index);
                     }
                 }
                 Event::LocalFile(event) => self.on_local_file_event(event),
+                Event::ArtistPictureChosen { request, result } => {
+                    self.artist_picture_chosen(request, result);
+                }
+                Event::ArtistFolderChosen { request, folder } => {
+                    self.artist_folder_chosen(request, folder);
+                }
                 Event::PlaylistCoverChosen {
                     id,
                     request,
@@ -8025,6 +8028,10 @@ impl App {
                 if self.network_reachable {
                     self.request_contains(vec![format!("spotify:album:{id}")]);
                 }
+            }
+            // The listener's own artist: nothing about it is Spotify's.
+            Page::Artist(id) if id.starts_with(crate::artist_profile::ID_PREFIX) => {
+                self.populate_artist_profile_page(&id);
             }
             Page::Artist(id) => {
                 self.check_liked_songs();
@@ -13259,6 +13266,21 @@ impl App {
         }
         // Starting ordinary (non-hybrid) playback stops any active local file.
         self.stop_hybrid();
+        // No player but the one above knows an artist profile: name its songs.
+        if request.uris.is_empty()
+            && let Some(context) = request.context_uri.as_deref()
+            && context.starts_with(crate::artist_profile::URI_PREFIX)
+        {
+            request.uris = self.artist_profile_uris(context);
+            if let Some(uri) = request.offset_uri.take() {
+                request.offset_position = request
+                    .uris
+                    .iter()
+                    .position(|song| *song == uri)
+                    .and_then(|position| u32::try_from(position).ok());
+            }
+            request.context_uri = None;
+        }
         if shuffle {
             // Starting a plain list turns shuffle off until the request
             // after it turns it on again. A poll answered in between must
@@ -15576,9 +15598,8 @@ impl App {
         self.local_files = None;
         self.local_files_unreadable = std::sync::Arc::default();
         self.local_index = std::sync::Arc::default();
-        if let Some(folder) = folder {
-            self.backend.send(Command::ScanLocalFiles(folder));
-        }
+        self.scan_local_files();
+        self.refresh_artist_profiles();
         if !self.settings.soloist_enabled {
             self.actions.push(Action::RestartEngine);
         }
@@ -15727,6 +15748,25 @@ impl App {
         let Some(context_uri) = request.context_uri.as_deref() else {
             return false;
         };
+        if context_uri.starts_with(crate::artist_profile::URI_PREFIX) {
+            let uris = self.artist_profile_uris(context_uri);
+            let start = request
+                .offset_position
+                .map(|position| position as usize)
+                .or_else(|| {
+                    let uri = request.offset_uri.as_deref()?;
+                    uris.iter().position(|song| song == uri)
+                });
+            // Shuffle starts anywhere unless a song was picked.
+            let start = start.unwrap_or_else(|| {
+                if shuffle && !uris.is_empty() {
+                    rand::random_range(0..uris.len())
+                } else {
+                    0
+                }
+            });
+            return self.try_start_hybrid_uris(context_uri.to_string(), &uris, start, shuffle);
+        }
         if let Some(album_id) =
             context_uri.strip_prefix(crate::local_player::LOCAL_ALBUM_URI_PREFIX)
         {
@@ -16348,6 +16388,15 @@ impl App {
         if needle.is_empty() {
             return None;
         }
+        // The listener's own artist comes before a namesake on Spotify.
+        if let Some(profile) = self
+            .settings
+            .artist_profiles
+            .iter()
+            .find(|profile| profile.is_called(&needle))
+        {
+            return Some(profile.page_id());
+        }
         if let Some(cached) = self.local_artist_ids.get(&needle) {
             return cached.clone();
         }
@@ -16358,6 +16407,7 @@ impl App {
     pub fn local_artist_missing(&self, name: &str) -> bool {
         let needle = name.trim().to_lowercase();
         matches!(self.local_artist_ids.get(&needle), Some(None))
+            && self.local_artist_id(name).is_none()
     }
 
     fn exact_known_artist_id(&self, needle_lower: &str) -> Option<String> {
@@ -16470,6 +16520,257 @@ impl App {
         list.iter()
             .map(|t| t.to_model_track(None, &|name| self.local_artist_id(name)))
             .collect()
+    }
+
+    /// Reads the local files folder and the artist profiles' own folders,
+    /// and follows their changes from then on.
+    fn scan_local_files(&self) {
+        self.backend.send(Command::ScanLocalFiles(
+            self.settings.local_files_folder().map(|folder| {
+                (
+                    folder,
+                    crate::artist_profile::own_folders(&self.settings.artist_profiles),
+                )
+            }),
+        ));
+    }
+
+    /// Takes in what a scan of the local files found.
+    pub(crate) fn set_local_library(
+        &mut self,
+        folder: std::path::PathBuf,
+        uris: std::sync::Arc<LocalFiles>,
+        unreadable: std::sync::Arc<Vec<(std::path::PathBuf, String)>>,
+        index: std::sync::Arc<crate::local_player::LocalLibraryIndex>,
+    ) {
+        self.local_files = Some((folder, uris));
+        self.local_files_unreadable = unreadable;
+        self.local_index = index;
+        self.backend.art().look_again_for_local_covers();
+        // Open local pages show the new songs at once.
+        self.refresh_artist_profiles();
+    }
+
+    /// The artist profile whose page has `page_id`.
+    pub fn artist_profile(&self, page_id: &str) -> Option<&crate::artist_profile::ArtistProfile> {
+        let id = page_id.strip_prefix(crate::artist_profile::ID_PREFIX)?;
+        self.settings
+            .artist_profiles
+            .iter()
+            .find(|profile| profile.id == id)
+    }
+
+    /// The artist an artist profile's page and card show.
+    pub fn profile_artist(&self, profile: &crate::artist_profile::ArtistProfile) -> Artist {
+        let music = self.artist_music.get(&profile.id);
+        profile.artist(
+            &self.dirs.artist_pictures_dir(),
+            music.map_or(&Default::default(), |music| music),
+        )
+    }
+
+    /// Gathers the profiles' music again and redraws the local pages, after
+    /// the files or the profiles changed.
+    fn refresh_artist_profiles(&mut self) {
+        self.artist_music = self
+            .settings
+            .artist_profiles
+            .iter()
+            .map(|profile| {
+                (
+                    profile.id.clone(),
+                    std::sync::Arc::new(profile.music(&self.local_index)),
+                )
+            })
+            .collect();
+        self.artist_music_revision = self.artist_music_revision.wrapping_add(1);
+        let albums: Vec<String> = self
+            .album_pages
+            .keys()
+            .filter(|id| id.starts_with(crate::local_player::LOCAL_ALBUM_ID_PREFIX))
+            .cloned()
+            .collect();
+        for id in albums {
+            self.populate_local_album_page(&id);
+        }
+        let artists: Vec<String> = self
+            .artist_pages
+            .keys()
+            .filter(|id| id.starts_with(crate::artist_profile::ID_PREFIX))
+            .cloned()
+            .collect();
+        for id in artists {
+            self.populate_artist_profile_page(&id);
+        }
+    }
+
+    /// Fills an artist profile's page from the settings and local files.
+    fn populate_artist_profile_page(&mut self, page_id: &str) {
+        let Some(artist) = self
+            .artist_profile(page_id)
+            .map(|profile| self.profile_artist(profile))
+        else {
+            self.artist_pages.remove(page_id);
+            return;
+        };
+        self.artist_pages
+            .entry(page_id.to_string())
+            .or_default()
+            .artist = Loadable::Loaded(artist);
+    }
+
+    /// The songs an artist profile's context URI plays, in order.
+    fn artist_profile_uris(&self, context_uri: &str) -> Vec<String> {
+        context_uri
+            .strip_prefix(crate::artist_profile::URI_PREFIX)
+            .and_then(|id| self.artist_music.get(id))
+            .map(|music| music.songs.iter().map(|song| song.uri.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// An artist profile's songs as its page lists them.
+    pub fn artist_profile_tracks(&self, id: &str) -> Vec<Track> {
+        let Some(music) = self.artist_music.get(id) else {
+            return Vec::new();
+        };
+        let resolve = |name: &str| self.local_artist_id(name);
+        music
+            .songs
+            .iter()
+            .map(|song| {
+                let album = self
+                    .local_index
+                    .uri_to_album
+                    .get(&song.uri_key)
+                    .and_then(|id| self.local_index.albums.get(id))
+                    .map(|album| album.to_model_album(&resolve));
+                song.to_model_track(album.as_ref(), &resolve)
+            })
+            .collect()
+    }
+
+    fn artist_draft(&mut self) -> Option<&mut crate::model::ArtistDraft> {
+        match &mut self.dialog {
+            Some(Dialog::ArtistProfile(draft)) => Some(draft),
+            _ => None,
+        }
+    }
+
+    /// Takes the number of a new picture or folder dialog, unless one is
+    /// open already.
+    fn next_artist_request(&mut self) -> Option<u64> {
+        let request = self.artist_request.wrapping_add(1);
+        let draft = self.artist_draft()?;
+        if draft.choosing.is_some() {
+            return None;
+        }
+        draft.choosing = Some(request);
+        draft.error = None;
+        self.artist_request = request;
+        Some(request)
+    }
+
+    fn artist_picture_chosen(&mut self, request: u64, result: Result<Option<String>, String>) {
+        let Some(draft) = self
+            .artist_draft()
+            .filter(|draft| draft.choosing == Some(request))
+        else {
+            // The dialog it was chosen for is gone, and so is its use.
+            self.forget_artist_pictures();
+            return;
+        };
+        draft.choosing = None;
+        match result {
+            Ok(Some(picture)) => draft.profile.picture = Some(picture),
+            Ok(None) => {}
+            Err(error) => draft.error = Some(error),
+        }
+    }
+
+    fn artist_folder_chosen(&mut self, request: u64, folder: Option<std::path::PathBuf>) {
+        if let Some(draft) = self
+            .artist_draft()
+            .filter(|draft| draft.choosing == Some(request))
+        {
+            draft.choosing = None;
+            if let Some(folder) = folder {
+                draft.profile.folder = Some(folder.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    /// Deletes the pictures kept for artist profiles that none of them, nor
+    /// the one being edited, shows.
+    fn forget_artist_pictures(&mut self) {
+        let mut keep: std::collections::HashSet<String> = self
+            .settings
+            .artist_profiles
+            .iter()
+            .filter_map(|profile| profile.picture.clone())
+            .collect();
+        keep.extend(
+            self.artist_draft()
+                .and_then(|draft| draft.profile.picture.clone()),
+        );
+        self.backend.send(Command::ForgetArtistPictures {
+            folder: self.dirs.artist_pictures_dir(),
+            keep,
+        });
+    }
+
+    fn save_artist_profile(&mut self) {
+        let Some(draft) = self.artist_draft() else {
+            return;
+        };
+        // A name still in the field counts too.
+        let alias = std::mem::take(&mut draft.alias);
+        draft.profile.add_alias(&alias);
+        let mut profile = draft.profile.clone();
+        profile.name = profile.name.trim().to_string();
+        if profile.name.is_empty() {
+            return;
+        }
+        let name = profile.name.to_lowercase();
+        profile
+            .aliases
+            .retain(|alias| alias.trim().to_lowercase() != name);
+        let page = Page::Artist(profile.page_id());
+        // With no folder for local files yet, the artist's own becomes it.
+        if self.settings.local_files_folder().is_none()
+            && let Some(folder) = &profile.folder
+        {
+            self.settings.local_files_folder = Some(folder.clone());
+            if !self.settings.soloist_enabled {
+                self.actions.push(Action::RestartEngine);
+            }
+        }
+        let profiles = &mut self.settings.artist_profiles;
+        match profiles.iter_mut().find(|known| known.id == profile.id) {
+            Some(known) => *known = profile,
+            None => profiles.push(profile),
+        }
+        self.dialog = None;
+        self.artist_profiles_changed();
+        self.open(page);
+    }
+
+    fn delete_artist_profile(&mut self, id: &str) {
+        let page = Page::Artist(format!("{}{id}", crate::artist_profile::ID_PREFIX));
+        self.settings
+            .artist_profiles
+            .retain(|profile| profile.id != id);
+        self.dialog = None;
+        self.artist_profiles_changed();
+        if self.page() == &page {
+            self.open(Page::Artists);
+        }
+    }
+
+    fn artist_profiles_changed(&mut self) {
+        self.settings_dirty = true;
+        self.refresh_artist_profiles();
+        self.scan_local_files();
+        self.forget_artist_pictures();
     }
 
     /// The file in the local files folder that `uri` plays from.
@@ -17794,6 +18095,36 @@ impl App {
                     snapshot_id,
                 });
             }
+            Action::EditArtistProfile(id) => {
+                let known = id.and_then(|id| {
+                    self.settings
+                        .artist_profiles
+                        .iter()
+                        .find(|profile| profile.id == id)
+                        .cloned()
+                });
+                self.dialog = Some(Dialog::ArtistProfile(Box::new(crate::model::ArtistDraft {
+                    existing: known.is_some(),
+                    profile: known.unwrap_or_else(crate::artist_profile::ArtistProfile::new),
+                    alias: String::new(),
+                    choosing: None,
+                    error: None,
+                    confirm_delete: false,
+                })));
+            }
+            Action::ChooseArtistPicture => {
+                if let Some(request) = self.next_artist_request() {
+                    self.backend
+                        .choose_artist_picture(self.dirs.artist_pictures_dir(), request);
+                }
+            }
+            Action::ChooseArtistFolder => {
+                if let Some(request) = self.next_artist_request() {
+                    self.backend.choose_artist_folder(request);
+                }
+            }
+            Action::SaveArtistProfile => self.save_artist_profile(),
+            Action::DeleteArtistProfile(id) => self.delete_artist_profile(&id),
             Action::ChoosePlaylistCover(id) => {
                 if self.cover_uploads.contains_key(&id) {
                     return;
@@ -44842,6 +45173,107 @@ mod tests {
             uri: "spotify:track:abc".into(),
             ..Default::default()
         })));
+    }
+
+    /// The listener's own artist: its page and songs come from the local
+    /// files, a name in a file leads to it rather than to a namesake on
+    /// Spotify, and deleting it leaves the songs.
+    #[test]
+    fn an_artist_profile_gathers_and_opens_the_listeners_songs() {
+        use crate::local_player::{LocalLibraryIndex, LocalTrackMeta};
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        app.settings.local_files_folder = Some("/music".into());
+        let songs: Vec<LocalTrackMeta> = ["One", "Two"]
+            .into_iter()
+            .map(|title| {
+                let uri = crate::local_player::format_local_uri("My Name", "First", title, 60);
+                LocalTrackMeta {
+                    uri_key: local_file_key(&uri),
+                    uri,
+                    path: format!("/music/{title}.wav").into(),
+                    title: title.into(),
+                    artist_raw: "My Name".into(),
+                    artists: vec!["My Name".into()],
+                    album_artist: None,
+                    album: Some("First".into()),
+                    disc_number: None,
+                    track_number: None,
+                    year: None,
+                    duration_ms: 60_000,
+                    art_url: String::new(),
+                }
+            })
+            .collect();
+        let index = Arc::new(LocalLibraryIndex::build(songs));
+        let album = index.albums.keys().next().unwrap().clone();
+        app.handle_backend_events(vec![Event::LocalFiles {
+            folder: "/music".into(),
+            uris: Arc::default(),
+            unreadable: Arc::default(),
+            index,
+        }]);
+        app.auth = AuthStatus::Connected {
+            username: "alice".into(),
+        };
+        app.local_artist_ids
+            .insert("my name".into(), Some("namesake".into()));
+        app.open(Page::Album(album.clone()));
+
+        let ctx = egui::Context::default();
+        app.apply(Action::EditArtistProfile(None), &ctx);
+        app.apply(Action::SaveArtistProfile, &ctx);
+        assert!(app.dialog.is_some(), "a profile needs a name");
+        let draft = app.artist_draft().unwrap();
+        draft.profile.name = " Me ".into();
+        draft.alias = "my name".into();
+        app.apply(Action::SaveArtistProfile, &ctx);
+        assert!(app.dialog.is_none());
+        let profile = app.settings.artist_profiles[0].clone();
+        assert_eq!(profile.name, "Me");
+        assert_eq!(profile.aliases, ["my name"]);
+        let page = Page::Artist(profile.page_id());
+        assert_eq!(app.page(), &page);
+        assert_eq!(app.local_artist_id("MY NAME"), Some(profile.page_id()));
+        let artist = app.artist_pages[&profile.page_id()].artist.get().unwrap();
+        assert_eq!(artist.name, "Me");
+        assert_eq!(app.artist_profile_tracks(&profile.id).len(), 2);
+        assert_eq!(app.artist_profile_uris(&profile.uri()).len(), 2);
+        // The album page that was open leads to the profile now.
+        let shown = app.album_pages[&album].album.get().unwrap();
+        assert_eq!(shown.artists[0].id, Some(profile.page_id()));
+
+        // Editing keeps the one profile, and its page.
+        app.apply(Action::EditArtistProfile(Some(profile.id.clone())), &ctx);
+        app.artist_draft().unwrap().profile.name = "Renamed".into();
+        app.apply(Action::SaveArtistProfile, &ctx);
+        assert_eq!(app.settings.artist_profiles.len(), 1);
+        assert_eq!(app.page(), &page);
+
+        app.apply(Action::DeleteArtistProfile(profile.id.clone()), &ctx);
+        assert!(app.settings.artist_profiles.is_empty());
+        assert_eq!(app.page(), &Page::Artists);
+        assert_eq!(app.local_artist_id("my name"), Some("namesake".into()));
+        assert_eq!(app.local_index.albums.len(), 1);
+    }
+
+    /// A picture that arrives for a dialog closed meanwhile changes nothing.
+    #[test]
+    fn a_late_artist_picture_is_dropped() {
+        let ctx = egui::Context::default();
+        let mut app = headless_app();
+        app.apply(Action::EditArtistProfile(None), &ctx);
+        let first = app.next_artist_request().unwrap();
+        assert_eq!(app.next_artist_request(), None, "one dialog at a time");
+        app.apply(Action::EditArtistProfile(None), &ctx);
+        app.artist_picture_chosen(first, Ok(Some("late.png".into())));
+        assert_eq!(app.artist_draft().unwrap().profile.picture, None);
+        let second = app.next_artist_request().unwrap();
+        app.artist_picture_chosen(second, Ok(Some("new.png".into())));
+        assert_eq!(
+            app.artist_draft().unwrap().profile.picture.as_deref(),
+            Some("new.png")
+        );
     }
 
     /// A local file's cover comes from the file it plays from, on its row

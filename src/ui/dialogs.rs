@@ -69,6 +69,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::CreatePlaylist { .. } => create_playlist(app, ui),
                 Dialog::EditPlaylist { .. } => edit_playlist(app, ui),
+                Dialog::ArtistProfile(_) => super::local_artist::dialog(app, ui),
                 Dialog::ConfirmDeletePlaylist { id, name, owned } => {
                     theme::text(
                         ui,
@@ -334,7 +335,7 @@ fn duplicate_message(
     message.replace("{playlist}", playlist_name)
 }
 
-fn text_field(
+pub(super) fn text_field(
     ui: &mut egui::Ui,
     palette: &theme::Palette,
     locale: crate::i18n::Locale,

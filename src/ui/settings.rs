@@ -390,14 +390,14 @@ fn section(
     ui.add_space(8.0);
 }
 
-/// What the local files row says: the folder, how many playable MP3/FLAC/M4A
+/// What the local files row says: the folder, how many playable MP3/WAV/FLAC/M4A
 /// songs it holds, and how many playlist entries are still missing.
 fn local_files_detail(app: &App) -> String {
     let locale = app.locale;
     let Some(folder) = app.settings.local_files_folder() else {
         return gettext(
             locale,
-            "Play the local files (MP3, FLAC, M4A) your playlists list from a folder on this computer.",
+            "Play the local files (MP3, WAV, FLAC, M4A) your playlists list from a folder on this computer.",
         )
         .into_owned();
     };

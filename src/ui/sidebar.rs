@@ -1290,6 +1290,9 @@ pub(crate) fn page(
                 if filter == Filter::Playlists {
                     create_button(app, ui);
                 }
+                if filter == Filter::Artists {
+                    super::local_artist::new_button(app, ui);
+                }
             });
         });
     ui.add_space(6.0);
@@ -1443,7 +1446,13 @@ fn shelf(
             }
         }
         Filter::Artists => {
-            for artist in &app.library.artists.items {
+            let own = app
+                .settings
+                .artist_profiles
+                .iter()
+                .map(|profile| (app.profile_artist(profile), true));
+            let followed = app.library.artists.items.iter().cloned();
+            for (artist, own) in own.chain(followed.map(|artist| (artist, false))) {
                 if !needle.is_empty() && !artist.name.to_lowercase().contains(&needle) {
                     continue;
                 }
@@ -1451,8 +1460,16 @@ fn shelf(
                     image: pick_image(&artist.images, art.row).map(str::to_string),
                     grid_image: pick_image(&artist.images, art.grid).map(str::to_string),
                     name: artist.name.clone(),
-                    subtitle: gettext(locale, "Artist").into_owned(),
-                    grid_subtitle: String::new(),
+                    subtitle: if own {
+                        gettext(locale, "Your artist profile").into_owned()
+                    } else {
+                        gettext(locale, "Artist").into_owned()
+                    },
+                    grid_subtitle: if own {
+                        gettext(locale, "Your artist profile").into_owned()
+                    } else {
+                        String::new()
+                    },
                     page: Page::Artist(artist.id.clone()),
                     uri: artist.uri.clone(),
                     round: true,
@@ -1512,6 +1529,15 @@ fn shelf(
     order_entries(app, filter, sort, &mut entries);
     let custom_order = filter == Filter::Playlists && sort == LibrarySort::Local;
     let pins = app.settings.library_pins();
+    if filter == Filter::Artists {
+        // The listener's own artists come right after the pinned ones.
+        entries.sort_by_key(|entry| {
+            (
+                !pins.iter().any(|key| key == entry.ordering_key()),
+                !entry.uri.starts_with(crate::artist_profile::URI_PREFIX),
+            )
+        });
+    }
     let pinned_rows = entries
         .iter()
         .take_while(|entry| pins.iter().any(|key| key == entry.ordering_key()))
