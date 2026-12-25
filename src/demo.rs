@@ -893,8 +893,7 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
     }
 }
 
-/// Invented friends for `--demo-show friends`: one listening now, long
-/// titles in two scripts, and each kind of place a song plays from.
+/// Invented credits for the playing song.
 #[cfg(feature = "demo")]
 fn demo_credits(app: &App) -> crate::session_reads::Credits {
     use crate::session_reads::{Credit, Credits};
@@ -918,6 +917,9 @@ fn demo_credits(app: &App) -> crate::session_reads::Credits {
     }
 }
 
+/// Invented friends for `--demo-show friends`: one listening now, long
+/// titles in two scripts, and each kind of place a song plays from.
+#[cfg(feature = "demo")]
 fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
     let now = jiff::Timestamp::now().as_millisecond();
     let friend = |name: &str,
