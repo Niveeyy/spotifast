@@ -422,6 +422,12 @@ pub enum ApiRequest {
         device_id: Option<String>,
         play: PlayRequest,
     },
+    /// Shuffle off, then start, in the same order: for a device still
+    /// shuffling from what it played before.
+    PlayInOrder {
+        device_id: Option<String>,
+        play: PlayRequest,
+    },
     AddToQueue {
         uri: String,
         device_id: Option<String>,
@@ -1537,6 +1543,7 @@ impl Backend {
                 action: RemoteAction::Play,
                 ..
             } | ApiRequest::ShufflePlay { .. }
+                | ApiRequest::PlayInOrder { .. }
         ) {
             self.remote_play_requests
                 .lock()
@@ -5458,6 +5465,7 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
         | ApiRequest::Remote { .. }
         | ApiRequest::Transfer { .. }
         | ApiRequest::ShufflePlay { .. }
+        | ApiRequest::PlayInOrder { .. }
         | ApiRequest::AddToQueue { .. }
         | ApiRequest::AddManyToQueue { .. } => Operation::Playback,
         ApiRequest::RecentlyPlayed { .. }
@@ -6437,6 +6445,10 @@ async fn handle(
             action: RemoteAction::Play,
             result: routed!(shuffle_play(device_id.as_deref(), &play)),
         },
+        ApiRequest::PlayInOrder { device_id, play } => ApiResponse::Remote {
+            action: RemoteAction::Play,
+            result: routed!(play_in_order(device_id.as_deref(), &play)),
+        },
         ApiRequest::Transfer { device_id, play } => ApiResponse::Transferred {
             result: routed!(transfer(&device_id, play)),
             device_id,
@@ -6497,6 +6509,7 @@ fn command_device(request: &ApiRequest) -> Option<Option<&str>> {
     match request {
         ApiRequest::Remote { device_id, .. }
         | ApiRequest::ShufflePlay { device_id, .. }
+        | ApiRequest::PlayInOrder { device_id, .. }
         | ApiRequest::AddToQueue { device_id, .. }
         | ApiRequest::AddManyToQueue { device_id, .. } => Some(device_id.as_deref()),
         ApiRequest::Transfer { device_id, .. } => Some(Some(device_id)),
@@ -6574,6 +6587,19 @@ async fn over_connect(
             ApiResponse::Remote {
                 action: RemoteAction::Play,
                 result,
+            }
+        }
+        ApiRequest::PlayInOrder { device_id, play } => {
+            let to = connect.command_target(device_id.as_deref(), playing.as_deref())?;
+            let shuffle = crate::sonos::command_body(RemoteAction::Shuffle, None, 0, false, "")?;
+            let start = crate::sonos::command_body(RemoteAction::Play, Some(play), 0, false, "")?;
+            // Playing is what was asked; a refused mode change does not stop it.
+            if let Err(error) = crate::sonos::command(session, &to, &shuffle).await {
+                log::warn!("Turning shuffle off before starting failed: {error}");
+            }
+            ApiResponse::Remote {
+                action: RemoteAction::Play,
+                result: crate::sonos::command(session, &to, &start).await,
             }
         }
         ApiRequest::Transfer { device_id, .. } => {

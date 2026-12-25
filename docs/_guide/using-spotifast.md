@@ -164,7 +164,10 @@ the option is disabled when controlling another device. **Add to queue** puts
 songs after those already queued. See [The Queue's Rules](/queue/).
 
 The **Shuffle** button beside **Play** selects the playback order without
-starting the playlist. Select Shuffle first, then press **Play**.
+starting the playlist. Select Shuffle first, then press **Play**. Each
+playlist and album remembers its own choice, also after a restart: turning
+Shuffle on in one leaves it off in the others. The Shuffle button in the
+player bar changes it for what is playing.
 
 When you start a song from a sorted playlist or Liked Songs, it appears in
 the player bar straight away while playback connects. Sorting changes the
