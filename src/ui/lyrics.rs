@@ -399,29 +399,44 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
 
 /// The lyrics as a panel, `top` points down to clear the window buttons.
 pub(super) fn panel_contents(app: &mut App, ui: &mut egui::Ui, top: f32) {
-    let palette = app.palette;
     // The panel is see-through and goes on behind the player: fading its rows
     // into a plain colour would draw a band across it.
     ui.spacing_mut().scroll.fade.strength = 0.0;
     ui.add_space(top);
+    header(app, ui, true);
+    ui.add_space(8.0);
+    contents(app, ui);
+}
+
+/// The lyrics as a card of the panel about the playing song, which has a
+/// close button of its own.
+pub(super) fn card_contents(app: &mut App, ui: &mut egui::Ui) {
+    header(app, ui, false);
+    ui.add_space(6.0);
+    contents(app, ui);
+}
+
+fn header(app: &mut App, ui: &mut egui::Ui, closes: bool) {
+    let palette = app.palette;
     ui.horizontal(|ui| {
-        ui.add_space(4.0);
+        ui.add_space(if closes { 4.0 } else { 0.0 });
         theme::text(
             ui,
             gettext(app.locale, "Lyrics"),
-            theme::bold(18.0),
+            theme::bold(if closes { 18.0 } else { 16.0 }),
             palette.text,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if theme::icon_button(
-                ui,
-                Icon::X,
-                18.0,
-                palette.secondary,
-                palette.text,
-                &gettext(app.locale, "Close"),
-            )
-            .clicked()
+            if closes
+                && theme::icon_button(
+                    ui,
+                    Icon::X,
+                    18.0,
+                    palette.secondary,
+                    palette.text,
+                    &gettext(app.locale, "Close"),
+                )
+                .clicked()
             {
                 app.actions.push(Action::ToggleLyricsPanel);
             }
@@ -453,8 +468,6 @@ pub(super) fn panel_contents(app: &mut App, ui: &mut egui::Ui, top: f32) {
             }
         });
     });
-    ui.add_space(8.0);
-    contents(app, ui);
 }
 
 fn contents(app: &mut App, ui: &mut egui::Ui) {
