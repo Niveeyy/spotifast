@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Decides how much of CI a change needs.
 
-Every repository on the account shares one pool of hosted runners, and a
-macOS or Windows on ARM job holds a slot far longer than a Linux one. So a
-pull request tests on Linux and Windows, and the full four-system matrix runs
-on main, in the merge queue, by hand, and on a pull request that touches the
-dependencies, the CI itself, macOS code, or carries the `all-platforms` label.
+GitHub disables Actions on a fork that uses too much compute, so pull requests
+and main test on Linux and Windows. The full four-system matrix runs in the
+merge queue, by hand, on a change to the dependencies, and on a pull request
+that carries the `all-platforms` label. macOS joins when macOS code changes.
 A change to Markdown, the site, or the repository's GitHub settings alone is
 tested on Linux only (the branding test reads the guide) and skips the Rust
-lints and the Nix package.
+lints. A change to ci.yml or to this script is tested like code.
 
 A release is checked in full, whatever its last push changed, on the systems
 it ships for. It publishes no macOS app at the moment, so a macOS runner that
@@ -35,7 +34,8 @@ MACOS = "macos-26-intel"
 EVERYTHING = [LINUX, MACOS, "windows-latest", "windows-11-arm"]
 RELEASE = [LINUX, "windows-latest", "windows-11-arm"]
 NO_BUILD = ["docs/*", "*.md", ".github/*"]
-FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs", ".github/workflows/ci.yml"]
+FULL = ["Cargo.toml", "Cargo.lock", ".cargo/*", "rust-toolchain*", "build.rs"]
+CI = [".github/workflows/ci.yml", ".github/scripts/ci-scope.py"]
 
 
 def matches(path, globs):
@@ -50,9 +50,9 @@ def scope(event, paths, labels, release=False):
     """
     if release:
         return True, RELEASE
-    if paths and all(matches(path, NO_BUILD) and not matches(path, FULL) for path in paths):
+    if paths and all(matches(path, NO_BUILD) and not matches(path, FULL + CI) for path in paths):
         return False, [LINUX]
-    if event != "pull_request" or paths is None or LABEL in labels:
+    if event not in ("pull_request", "push") or paths is None or LABEL in labels:
         return True, EVERYTHING
     if any(matches(path, FULL) for path in paths):
         return True, EVERYTHING
