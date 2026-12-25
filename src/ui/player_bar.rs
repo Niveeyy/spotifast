@@ -1221,10 +1221,10 @@ fn progress(
 /// its button, the devices, queue and lyrics buttons, and the gaps.
 const EXTRAS_WIDTH: f32 = 92.0 + 4.0 * (18.0 + theme::ICON_BUTTON_PAD) + 4.0 * 6.0 + 4.0;
 
-/// Whether the full screen button has room beside the rest, keeping clear of
-/// the transport, with `room` points to the right of it.
-fn full_screen_button_fits(room: f32) -> bool {
-    room >= EXTRAS_WIDTH + 18.0 + theme::ICON_BUTTON_PAD + 6.0 + TRANSPORT_GAP
+/// Whether `more` buttons have room beside the rest, keeping clear of the
+/// transport, with `room` points to the right of it.
+fn buttons_fit(room: f32, more: f32) -> bool {
+    room >= EXTRAS_WIDTH + more * (18.0 + theme::ICON_BUTTON_PAD + 6.0) + TRANSPORT_GAP
 }
 
 /// The controls at the bar's right end. Gives the format badge, which has a
@@ -1248,10 +1248,11 @@ fn extras(
     // volume changes from other apps: show their volume but don't offer to
     // change it.
     let adjustable = !app.soloist_waiting() && now.is_none_or(|now| now.can_set_volume);
-    // The bar's last control, right of the volume, like Spotify's. It gives
-    // way before anything else, once Listening activity has; **F** stays.
+    // The bar's last control, right of the volume, like Spotify's. In a
+    // narrowing window Listening activity goes first, then this one, whose
+    // **F** stays, and the button for the song's panel last.
     let room = ui.max_rect().right() - transport_right;
-    if full_screen_button_fits(room) {
+    if buttons_fit(room, 2.0) {
         let inside = app.lyrics_fullscreen.is_some();
         let (icon, tip) = if inside {
             (Icon::Shrink, gettext(app.locale, "Leave full screen (Esc)"))
@@ -1388,6 +1389,23 @@ fn extras(
     .clicked()
     {
         app.actions.push(Action::ToggleLyricsPanel);
+    }
+    if buttons_fit(room, 1.0)
+        && theme::icon_button(
+            ui,
+            Icon::PanelRight,
+            18.0,
+            if app.show_now_panel {
+                palette.accent
+            } else {
+                palette.secondary
+            },
+            palette.text,
+            &gettext(app.locale, "Now playing"),
+        )
+        .clicked()
+    {
+        app.actions.push(Action::ToggleNowPanel);
     }
     // The Listening activity button is the first to go in a narrow window,
     // so it never crowds the transport.
@@ -1690,10 +1708,12 @@ mod player_bar_tint_tests {
         assert_eq!(vis_colours(None, accent, true).len(), 2);
     }
 
-    /// A window too narrow for it loses the button, not the volume.
+    /// A window too narrow for them loses the full screen button, then the
+    /// one for the song's panel, not the volume.
     #[test]
     fn the_full_screen_button_goes_when_the_bar_is_tight() {
-        assert!(full_screen_button_fits(320.0));
-        assert!(!full_screen_button_fits(200.0));
+        assert!(buttons_fit(330.0, 2.0));
+        assert!(!buttons_fit(300.0, 2.0) && buttons_fit(300.0, 1.0));
+        assert!(!buttons_fit(200.0, 1.0));
     }
 }
