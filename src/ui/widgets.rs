@@ -2667,6 +2667,9 @@ pub(crate) fn album_cell(
         && let Some(album) = &track.album
         && !album.id.is_empty()
     {
+        // The link drags with the primary button; a middle press on it
+        // still scrolls the list.
+        crate::autoscroll::row(ui, &response);
         set_album_drag(
             ui.ctx(),
             &response,
