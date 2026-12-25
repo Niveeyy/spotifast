@@ -111,7 +111,7 @@ As of 25 December 2026.
 - **Translations:** the fork credit is available in every language the app supports ([#3](https://github.com/Niveeyy/spotifast/pull/3)).
 - **Safer releases:** a release only goes out once all its checks pass and the Linux app has been started successfully ([#1](https://github.com/Niveeyy/spotifast/pull/1)).
 - **macOS build:** it builds now, but nobody has opened it on a Mac yet, so there is no download ([#2](https://github.com/Niveeyy/spotifast/pull/2)).
-- **Visualizer:** with Soloist on, the option to turn off the one in the player bar is always there for local files. It used to be missing until you had streamed a song.
+- **Visualizer:** with Soloist on, the option to turn off the one in the player bar is always there for local files. It used to be missing until you had streamed a song ([#15](https://github.com/Niveeyy/spotifast/pull/15)).
 - **Sidebar on German Macs:** the Library heading no longer disappears when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
 
 ### 🚧 In progress

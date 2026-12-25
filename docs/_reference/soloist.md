@@ -332,6 +332,10 @@ input is silent until it has gone. The second lets programs that try every
 output at startup, as Wine and Proton games do, finish their test.
 
 Linux without PipeWire keeps Soloist's direct output, without EQ or visualizers.
+
+Local files play through Vaultify itself, so they move the visualizers without
+any of these routes. With a local files folder chosen, the visualizer controls
+are shown whether or not Soloist's audio has been routed.
 The Mac and Windows routes are described below. Local files and full queue
 editing still require the built-in player on every platform.
 The Soloist API itself provides no PCM stream. OS audio processing does not
