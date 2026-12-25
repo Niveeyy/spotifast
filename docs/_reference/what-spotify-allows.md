@@ -172,6 +172,10 @@ clients. Spotifast uses its session for:
   request. Spotify may change this response without notice; when the feed
   does not answer, the older buddy list stands in, which reports a song only
   after it ends.
+- **Song credits**, in the panel about the playing song: performers, writers,
+  producers and who supplied them, from the credits view Spotify's own clients
+  read. The Web API has none. When the read fails, the panel names the song's
+  artists only.
 - **Google Cast speakers and groups.** librespot has no Cast sender, so
   Spotifast starts Spotify's receiver on the device itself. The session then
   obtains a token for that receiver, as Spotify's own apps do. See
@@ -297,4 +301,6 @@ The Web API and librespot do not provide these features:
   [contribution guide](https://github.com/Niveeyy/spotifast/blob/main/CONTRIBUTING.md).
 - **Private-session status and similar social features.** Spotify has no
   public API for them.
-- **Canvas videos and video podcasts.** librespot does not provide them.
+- **Canvas videos, music videos and video podcasts.** librespot does not
+  provide them, and Spotifast has no video decoder. The panel about the
+  playing song shows the cover instead.

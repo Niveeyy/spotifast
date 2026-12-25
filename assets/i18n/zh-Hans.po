@@ -771,6 +771,29 @@ msgstr "正在从 Spotify 下载 Soloist…"
 msgid "Verifying Soloist…"
 msgstr "正在验证 Soloist…"
 
+#: src/ui/now_panel.rs:243
+msgid "Credits"
+msgstr "制作人员"
+
+#. Translators: Keep {names} unchanged. It is who supplied the
+#. credits, usually record companies.
+#: src/ui/now_panel.rs:275
+#, rust-format
+msgid "Source: {names}"
+msgstr "来源：{names}"
+
+#: src/ui/now_panel.rs:301
+msgid "Performers"
+msgstr "表演者"
+
+#: src/ui/now_panel.rs:302
+msgid "Writers"
+msgstr "词曲作者"
+
+#: src/ui/now_panel.rs:303
+msgid "Producers"
+msgstr "制作人"
+
 #: src/app.rs:2712 src/ui/settings.rs:551 src/ui/settings.rs:841
 #: src/ui/login.rs:278
 msgid "Connecting to Spotify…"

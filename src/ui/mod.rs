@@ -14,6 +14,7 @@ mod line;
 pub mod login;
 mod lyrics;
 pub mod new_releases;
+mod now_panel;
 pub mod palette;
 pub mod player_bar;
 mod prerelease;
@@ -121,6 +122,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if app.show_friends_panel {
                 friends::side_panel(app, ui);
             }
+            if app.show_now_panel {
+                now_panel::side_panel(app, ui);
+            }
         }
         central(app, ui);
     }
@@ -142,7 +146,7 @@ fn upright(window: Rect) -> bool {
     window.height() > window.width() * 1.25
 }
 
-/// Whether the queue, the lyrics and the listening activity open under the
+/// Whether the queue, the lyrics and the other side panels open under the
 /// page instead of beside it: an upright window has height to spare, not
 /// width.
 pub(super) fn panels_below(ctx: &Context) -> bool {
@@ -151,7 +155,8 @@ pub(super) fn panels_below(ctx: &Context) -> bool {
 
 /// Whether one of those panels stands beside the page.
 pub(super) fn panel_beside(app: &App, ctx: &Context) -> bool {
-    (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel) && !panels_below(ctx)
+    (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel || app.show_now_panel)
+        && !panels_below(ctx)
 }
 
 /// How much of what `ui` shows lies under the floating player.
@@ -202,7 +207,7 @@ fn panel_to_foot(app: &App, ui: &egui::Ui, panel: Rect, edge: f32) {
     }
 }
 
-/// The open one of the queue, the lyrics and the listening activity on an
+/// The open one of the queue, the lyrics and the other side panels on an
 /// upright window: between the page and the player, as tall as the person
 /// drags it.
 fn panel_under_page(app: &mut App, ui: &mut egui::Ui) {
@@ -212,6 +217,8 @@ fn panel_under_page(app: &mut App, ui: &mut egui::Ui) {
         ("lyrics-below", lyrics::panel_contents)
     } else if app.show_friends_panel {
         ("friends-below", friends::panel_contents)
+    } else if app.show_now_panel {
+        ("now-below", now_panel::panel_contents)
     } else {
         return;
     };

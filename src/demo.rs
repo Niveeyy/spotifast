@@ -893,6 +893,30 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
     }
 }
 
+/// Invented credits for the playing song.
+#[cfg(feature = "demo")]
+fn demo_credits(app: &App) -> crate::session_reads::Credits {
+    use crate::session_reads::{Credit, Credits};
+    let group = |role: &str, people: Vec<ArtistRef>| Credit {
+        role: role.into(),
+        people,
+    };
+    let named = |name: &str| ArtistRef {
+        id: None,
+        name: name.into(),
+        uri: None,
+    };
+    let artists = app.now_playing().map(|now| now.artists).unwrap_or_default();
+    Credits {
+        groups: vec![
+            group("Performers", artists),
+            group("Writers", vec![named("Mira Holt"), named("Jonas Reed")]),
+            group("Producers", vec![named("Ada Lindqvist")]),
+        ],
+        sources: vec!["Night Harbor Records".into()],
+    }
+}
+
 /// Invented friends for `--demo-show friends`: one listening now, long
 /// titles in two scripts, and each kind of place a song plays from.
 #[cfg(feature = "demo")]
@@ -1391,6 +1415,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "friends" => {
                 app.show_friends_panel = true;
                 app.friends = Loadable::Loaded(demo_friends());
+            }
+            "now-panel" => {
+                app.show_now_panel = true;
+                app.lyrics_uri = app.now_playing().map(|now| now.uri);
+                app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                app.credits_uri = app.lyrics_uri.clone();
+                app.credits = Loadable::Loaded(demo_credits(app));
             }
             "playing-next" => {
                 app.show_queue_panel = true;
@@ -5659,7 +5690,8 @@ mod tests {
         }
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         let control = accessible_node(&tree, "Show the mini player in taskbar", Role::CheckBox);
-        accessible_frame(
+        let pass = ctx.cumulative_pass_nr();
+        let tree = accessible_frame(
             &ctx,
             &mut app,
             vec![accessible_action(
@@ -5668,7 +5700,15 @@ mod tests {
                 None,
             )],
         );
-        assert!(!app.settings.winamp_show_taskbar);
+        // This has failed now and then on Windows runners only, so a
+        // failure says what the click met.
+        assert!(
+            !app.settings.winamp_show_taskbar,
+            "page {:?}, control still there: {}, passes: {}",
+            app.page(),
+            tree.nodes.iter().any(|(id, _)| *id == control),
+            ctx.cumulative_pass_nr() - pass,
+        );
         assert!(!app.settings.winamp_window && !app.switch_intent);
         let path = app.dirs.config.join("winamp-taskbar-choice.json");
         app.settings.save(&path);
@@ -10489,6 +10529,48 @@ mod tests {
         app.soloist_audio = false;
         assert!(!app.audio_processing_available());
         assert!(!app.visualizers_available());
+        app.backend.shutdown();
+    }
+
+    /// Local files move the player bar's visualizer with Soloist on, before
+    /// it has routed any audio, so the ways to turn it off must be there too.
+    #[test]
+    fn local_files_beside_soloist_keep_the_visualizer_controls() {
+        let (ctx, mut app) = accessible_app("soloist-local-visualizer");
+        app.settings.soloist_enabled = true;
+        app.soloist_audio = false;
+        let title = "Player bar visualizer";
+        let offered = |app: &mut App| {
+            let text = settings_text(&ctx, app, title);
+            text.iter().filter(|label| *label == title).count() > 1
+        };
+        app.settings.local_files_folder = None;
+        assert!(!offered(&mut app), "nothing here can move it");
+
+        app.settings.local_files_folder = Some("/music".into());
+        assert!(offered(&mut app));
+
+        // The bar's rounded left end, beside the cover.
+        let empty = egui::pos2(32.0, PLAYER_TOP + 44.0);
+        for events in [vec![], pointer_click(empty, egui::PointerButton::Primary)] {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::player_bar::show(&mut app, ui.ctx()),
+            );
+            output.textures_delta.clear();
+        }
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::CyclePlayerBarVis))
+        );
         app.backend.shutdown();
     }
 

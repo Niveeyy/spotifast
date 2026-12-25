@@ -1112,6 +1112,12 @@ pub struct App {
     /// Friend activity takes the right panel's place, so at most one of the
     /// Queue, Lyrics and Friend activity is open.
     pub show_friends_panel: bool,
+    /// The playing song's cover, words and credits, in the same place as the
+    /// other right panels.
+    pub show_now_panel: bool,
+    /// Who made the song at `credits_uri`.
+    pub credits: Loadable<crate::session_reads::Credits>,
+    pub credits_uri: Option<String>,
     /// What friends last played. A refresh keeps the last answer on screen.
     pub friends: Loadable<Vec<crate::session_reads::FriendActivity>>,
     friends_in_flight: bool,
@@ -1969,6 +1975,9 @@ impl App {
             show_queue_panel: session.queue_open.unwrap_or(false),
             show_lyrics_panel: false,
             show_friends_panel: false,
+            show_now_panel: false,
+            credits: Loadable::NotLoaded,
+            credits_uri: None,
             friends: Loadable::NotLoaded,
             friends_in_flight: false,
             friends_fetched_at: None,
@@ -2674,8 +2683,13 @@ impl App {
     }
 
     /// Windows process capture can observe audio without processing its output.
+    /// Local files play here even with Soloist on, so they move the visualizers
+    /// without its route, and the controls must not wait for one.
     pub fn visualizers_available(&self) -> bool {
-        !self.settings.soloist_enabled || self.soloist_audio
+        !self.settings.soloist_enabled
+            || self.soloist_audio
+            || self.hybrid_local.active
+            || self.settings.local_files_folder().is_some()
     }
 
     pub fn visualizer_sounding(&self, now: Option<&NowPlaying>) -> bool {
@@ -4058,6 +4072,14 @@ impl App {
                         };
                     }
                 }
+                Event::Credits { uri, result } => {
+                    if self.credits_uri.as_deref() == Some(uri.as_str()) {
+                        self.credits = match result {
+                            Ok(credits) => Loadable::Loaded(credits),
+                            Err(error) => Loadable::Failed(error),
+                        };
+                    }
+                }
                 Event::PlaylistCache {
                     account_id,
                     id,
@@ -4588,6 +4610,9 @@ impl App {
                         self.load_new_releases();
                     }
                     self.load_hidden_songs();
+                    if self.show_now_panel {
+                        self.request_credits();
+                    }
                     if self.settings.soloist_enabled {
                         // Reads made before this separate approval could not
                         // use Spotify's session. Retry visible missing data.
@@ -4598,7 +4623,7 @@ impl App {
                         }
                         if matches!(self.lyrics, Loadable::Loaded(None) | Loadable::Failed(_)) {
                             self.lyrics = Loadable::NotLoaded;
-                            if self.show_lyrics_panel || self.lyrics_fullscreen.is_some() {
+                            if self.lyrics_shown() {
                                 self.request_lyrics();
                             }
                         }
@@ -5623,7 +5648,10 @@ impl App {
         {
             self.refresh_queue(true);
         }
-        if self.show_lyrics_panel || self.lyrics_fullscreen.is_some() {
+        if self.show_now_panel {
+            self.request_credits();
+        }
+        if self.lyrics_shown() {
             // Fullscreen shows lyrics without the panel flag when the
             // queue column is open; a track change must refresh them.
             self.request_lyrics();
@@ -5689,6 +5717,31 @@ impl App {
         self.lyrics_retry_at = None;
         self.lyrics = Loadable::NotLoaded;
         self.request_lyrics();
+    }
+
+    /// Whether some view shows the playing track's lyrics.
+    fn lyrics_shown(&self) -> bool {
+        self.show_lyrics_panel || self.show_now_panel || self.lyrics_fullscreen.is_some()
+    }
+
+    /// Asks who made the playing song unless that is here or on the way.
+    /// Only Spotify's own songs have credits to ask for.
+    fn request_credits(&mut self) {
+        let Some(now) = self.now_playing() else {
+            return;
+        };
+        if self.credits_uri.as_deref() == Some(now.uri.as_str())
+            && !matches!(self.credits, Loadable::NotLoaded | Loadable::Failed(_))
+        {
+            return;
+        }
+        self.credits_uri = Some(now.uri.clone());
+        if self.offline || !now.uri.starts_with("spotify:track:") {
+            self.credits = Loadable::Loaded(Default::default());
+            return;
+        }
+        self.credits = Loadable::Loading;
+        self.backend.send(Command::Credits(now.uri));
     }
 
     /// Asks for the playing track's lyrics unless they are here or on the
@@ -17076,6 +17129,7 @@ impl App {
                 | Action::SignOut
                 | Action::ToggleWinampWindow
                 | Action::ToggleFriendsPanel
+                | Action::ToggleNowPanel
         ) {
             // ToggleQueuePanel is deliberately absent: in lyrics fullscreen
             // it flips the queue column instead of leaving the view.
@@ -18088,6 +18142,7 @@ impl App {
                 if self.show_queue_panel {
                     self.show_lyrics_panel = false;
                     self.show_friends_panel = false;
+                    self.show_now_panel = false;
                     self.refresh_queue(true);
                 }
             }
@@ -18097,6 +18152,7 @@ impl App {
                 if self.show_lyrics_panel {
                     self.show_queue_panel = false;
                     self.show_friends_panel = false;
+                    self.show_now_panel = false;
                     self.lyrics_following = true;
                     self.lyrics_line_shown = None;
                     self.request_lyrics();
@@ -18107,7 +18163,20 @@ impl App {
                 if self.show_friends_panel {
                     self.show_queue_panel = false;
                     self.show_lyrics_panel = false;
+                    self.show_now_panel = false;
                     self.refresh_friends();
+                }
+            }
+            Action::ToggleNowPanel => {
+                self.show_now_panel = !self.show_now_panel;
+                if self.show_now_panel {
+                    self.show_queue_panel = false;
+                    self.show_lyrics_panel = false;
+                    self.show_friends_panel = false;
+                    self.lyrics_following = true;
+                    self.lyrics_line_shown = None;
+                    self.request_lyrics();
+                    self.request_credits();
                 }
             }
             Action::SetLyricsFullscreen(fullscreen) => {
@@ -18132,7 +18201,8 @@ impl App {
                     // The queue flag is preserved: an open side panel becomes
                     // the fullscreen queue column instead of vanishing. The
                     // lyrics panel yields, so normal mode never shows both.
-                    if !self.show_queue_panel {
+                    // So does the song's panel, which holds the lyrics too.
+                    if !self.show_queue_panel && !self.show_now_panel {
                         self.show_lyrics_panel = true;
                     }
                     self.show_friends_panel = false;
@@ -34554,6 +34624,79 @@ mod tests {
         assert!(app.show_friends_panel && !app.show_lyrics_panel);
         app.apply(Action::ToggleFriendsPanel, &ctx);
         assert!(!app.show_friends_panel && !app.show_queue_panel && !app.show_lyrics_panel);
+        // The playing song's panel is hidden until asked for, and swaps with
+        // every other one.
+        assert!(!app.show_now_panel);
+        for other in [
+            Action::ToggleQueuePanel,
+            Action::ToggleLyricsPanel,
+            Action::ToggleFriendsPanel,
+        ] {
+            app.apply(other.clone(), &ctx);
+            app.apply(Action::ToggleNowPanel, &ctx);
+            assert!(app.show_now_panel, "{other:?}");
+            assert!(!app.show_friends_panel && !app.show_queue_panel && !app.show_lyrics_panel);
+            app.apply(other.clone(), &ctx);
+            assert!(!app.show_now_panel, "{other:?}");
+            app.apply(other, &ctx);
+        }
+        app.backend.shutdown();
+    }
+
+    /// The song's panel draws its cover, words and credits beside the page,
+    /// and under it on an upright window. A song Spotify has no credits for
+    /// still names its artists.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn the_playing_songs_panel_shows_its_words_and_credits() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = test_app("now-panel");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        app.apply(Action::ToggleNowPanel, &ctx);
+        let artist = app.now_playing().unwrap().artists[0].name.clone();
+        for size in [egui::vec2(1400.0, 1300.0), egui::vec2(1080.0, 1920.0)] {
+            for known in [true, false] {
+                app.credits = if known {
+                    Loadable::Loaded(crate::session_reads::Credits {
+                        groups: vec![crate::session_reads::Credit {
+                            role: "Writers".into(),
+                            people: vec![ArtistRef {
+                                id: None,
+                                name: "Mira Holt".into(),
+                                uri: None,
+                            }],
+                        }],
+                        sources: Vec::new(),
+                    })
+                } else {
+                    Loadable::Failed("no session".into())
+                };
+                let mut tree = None;
+                for _ in 0..3 {
+                    let mut output = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| app.frame_ui(ui),
+                    );
+                    output.textures_delta.clear();
+                    tree = output.platform_output.accesskit_update;
+                }
+                let tree = tree.unwrap();
+                let said = |text: &str| {
+                    tree.nodes
+                        .iter()
+                        .any(|(_, node)| node.label() == Some(text) || node.value() == Some(text))
+                };
+                assert!(said("Credits") && said("Lyrics"), "{size:?}");
+                assert_eq!(said("Mira Holt"), known, "{size:?}");
+                assert_eq!(said("Performers"), !known, "{size:?}");
+                assert!(said(&artist), "{size:?}");
+            }
+        }
         app.backend.shutdown();
     }
 
@@ -34569,6 +34712,7 @@ mod tests {
         crate::demo::populate(&mut app);
         let mut shown_at = None;
         let mut button_at = None;
+        let mut now_at = None;
         for width in (760..=1600).step_by(8) {
             let width = width as f32;
             let mut tree = None;
@@ -34606,6 +34750,14 @@ mod tests {
             } else {
                 assert!(button_at.is_none(), "it stays once shown, gone at {width}");
             }
+            // The button for the song's panel outlasts both.
+            if let Some(now) = button("Now playing") {
+                now_at.get_or_insert(width);
+                assert!(now.x1 <= lyrics.x0, "before Lyrics at {width}");
+                assert!(now.x0 - repeat.x1 >= 10.0, "clear of Repeat at {width}");
+            } else {
+                assert!(now_at.is_none(), "it stays once shown, gone at {width}");
+            }
             if let Some(friends) = button("Listening activity") {
                 shown_at.get_or_insert(width);
                 assert!(friends.y0 > 700.0, "in the player bar at {width}");
@@ -34616,8 +34768,10 @@ mod tests {
             }
         }
         // The floating player is narrower than the window by its margins.
-        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 892.0));
-        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 972.0));
+        assert!(now_at.is_some_and(|width| width <= 892.0), "{now_at:?}");
+        assert!(button_at.is_some_and(|width| Some(width) > now_at && width <= 972.0));
+        // An upright 1080-point monitor holds them all.
+        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 1080.0));
         app.backend.shutdown();
     }
 
@@ -35563,10 +35717,12 @@ mod tests {
         Resident::window_gone(&mut app);
         app.settings.check_for_updates = false;
         app.settings_dirty = true;
-        app.last_settings_save = Instant::now();
         // The first ticks settle what a new context asks for once.
         let mut repaint = Duration::ZERO;
         for _ in 0..3 {
+            // Counted from each tick, so a slow machine leaves the save as
+            // far ahead as a fast one.
+            app.last_settings_save = Instant::now();
             ctx.begin_pass(egui::RawInput::default());
             assert_eq!(app.headless_frame(&ctx), Headless::Wait);
             let mut output = ctx.end_pass();
