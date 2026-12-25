@@ -1744,7 +1744,7 @@ fn track_row_contents(
     let rect = rect.translate(vec2(0.0, row.shift));
     row_widget_info(ui, app, &row, &response);
     if response.gained_focus() {
-        response.scroll_to_me(None);
+        super::reveal(ui, response.rect);
     }
     let cols = columns(width, &row);
     // The cells' child Uis each took one of the list's automatic ids: a
@@ -2722,7 +2722,8 @@ pub(crate) fn row_clicks(
 /// Scroll the enclosing list while a held drag approaches its visible edges.
 /// Call only from a list that accepts the current payload.
 pub(crate) fn scroll_during_drag(ui: &Ui) {
-    let viewport = ui.clip_rect();
+    let mut viewport = ui.clip_rect();
+    viewport.max.y -= super::under_player(ui);
     let Some(pos) = ui.ctx().pointer_hover_pos() else {
         return;
     };
@@ -2966,7 +2967,7 @@ pub fn card(
         )
     });
     if response.gained_focus() {
-        response.scroll_to_me(None);
+        super::reveal(ui, response.rect);
     }
     let mut play = false;
     if ui.is_rect_visible(rect) {
@@ -3057,6 +3058,46 @@ pub fn card(
         response,
         play,
     }
+}
+
+/// The padding inside a [`section`], and the space under it.
+const SECTION_PADDING: f32 = 18.0;
+const SECTION_GAP: f32 = 14.0;
+pub const SECTION_RADIUS: u8 = 18;
+
+/// A section of a page on its own darker panel, so it stands apart from the
+/// next. A section that draws nothing leaves no panel behind.
+pub fn section(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
+    let panel = ui.painter().add(egui::Shape::Noop);
+    let outer = ui.available_rect_before_wrap();
+    let inner = Rect::from_min_max(
+        outer.min + vec2(SECTION_PADDING, SECTION_PADDING - 8.0),
+        pos2(
+            (outer.right() - SECTION_PADDING).max(outer.left() + SECTION_PADDING),
+            outer.bottom(),
+        ),
+    );
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    add_contents(&mut child);
+    let drawn = child.min_rect();
+    if drawn.height() < 1.0 {
+        return;
+    }
+    let rect = Rect::from_min_max(outer.min, pos2(outer.right(), drawn.bottom() + 6.0));
+    ui.painter().set(
+        panel,
+        egui::Shape::rect_filled(
+            rect,
+            egui::CornerRadius::same(SECTION_RADIUS),
+            palette.section_fill(),
+        ),
+    );
+    ui.advance_cursor_after_rect(rect);
+    ui.add_space(SECTION_GAP);
 }
 
 /// A horizontal shelf of cards with a title.

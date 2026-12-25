@@ -327,7 +327,10 @@ pub struct Settings {
     pub visualizer_fps: u32,
     /// Last local volume, 0..=65535.
     pub volume: u16,
-    /// Whether the library sidebar is visible.
+    /// Whether the library sidebar stands beside the page. The tabs replaced
+    /// it, so it starts hidden: the key is a new one because every settings
+    /// file written before them holds the old key's `true`.
+    #[serde(rename = "sidebar_beside_tabs")]
     pub sidebar_visible: bool,
     /// The playing album's art docked large at the sidebar's bottom.
     pub art_expanded: bool,
@@ -528,7 +531,7 @@ impl Default for Settings {
             player_bar_vis_click: true,
             visualizer_fps: crate::milkdrop::DEFAULT_FPS,
             volume: (u16::MAX as u32 * 70 / 100) as u16,
-            sidebar_visible: true,
+            sidebar_visible: false,
             art_expanded: false,
             sidebar_compact: false,
             sidebar_grid: false,
@@ -1337,9 +1340,11 @@ mod tests {
     }
 
     #[test]
-    fn older_settings_keep_the_sidebar_visible() {
-        let settings: Settings = serde_json::from_str("{}").unwrap();
-        assert!(settings.sidebar_visible);
+    fn older_settings_start_with_the_tabs_alone() {
+        for older in ["{}", r#"{"sidebar_visible":true}"#] {
+            let settings: Settings = serde_json::from_str(older).unwrap();
+            assert!(!settings.sidebar_visible, "{older}");
+        }
     }
 
     #[test]
@@ -1421,14 +1426,14 @@ mod tests {
     }
 
     #[test]
-    fn hidden_sidebar_round_trips() {
+    fn a_shown_sidebar_round_trips() {
         let settings = Settings {
-            sidebar_visible: false,
+            sidebar_visible: true,
             ..Settings::default()
         };
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();
-        assert!(!restored.sidebar_visible);
+        assert!(restored.sidebar_visible);
     }
 
     #[test]

@@ -2842,6 +2842,14 @@ msgstr "這裡還沒有內容"
 msgid "Added songs appear here."
 msgstr "加入的歌曲會顯示在這裡。"
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "上次播放的播放清單"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "開啟播放清單"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "你的熱門歌曲"

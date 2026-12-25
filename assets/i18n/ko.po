@@ -2911,6 +2911,14 @@ msgstr "아직 아무것도 없습니다"
 msgid "Added songs appear here."
 msgstr "추가한 곡이 여기에 표시됩니다."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "마지막으로 재생한 플레이리스트"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "플레이리스트 열기"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "내 인기 곡"

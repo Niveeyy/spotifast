@@ -476,7 +476,7 @@ fn upcoming_release(
         )
     });
     if response.gained_focus() {
-        response.scroll_to_me(None);
+        super::reveal(ui, response.rect);
     }
     ui.painter().rect_filled(
         rect,

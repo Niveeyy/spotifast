@@ -2965,6 +2965,14 @@ msgstr "Burada henüz bir şey yok"
 msgid "Added songs appear here."
 msgstr "Eklenen şarkılar burada görünür."
 
+#: src/ui/home.rs
+msgid "Last played playlist"
+msgstr "Son çalınan çalma listesi"
+
+#: src/ui/home.rs
+msgid "Open playlist"
+msgstr "Çalma listesini aç"
+
 #: src/ui/collection.rs:2733 src/ui/home.rs:897
 msgid "Your top songs"
 msgstr "En çok dinlediğin şarkılar"

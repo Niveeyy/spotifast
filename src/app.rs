@@ -4106,7 +4106,8 @@ impl App {
                     self.load_new_release_page(true);
                 }
             }
-            Page::Search => {}
+            // The playlists load at sign-in and settle on their own.
+            Page::Search | Page::Playlists => {}
             Page::LikedSongs => {
                 if !self.liked_songs.cache_checked {
                     self.ensure_liked_songs();
@@ -7131,7 +7132,8 @@ impl App {
                     self.load_new_release_page(false);
                 }
             }
-            Page::Search => {}
+            // The playlists load at sign-in and settle on their own.
+            Page::Search | Page::Playlists => {}
             Page::LikedSongs => self.ensure_liked_songs(),
             Page::Albums => {
                 if self.network_reachable && !self.library.albums.loaded_once {
@@ -7794,6 +7796,7 @@ impl App {
                 }
             }
             Page::Search => self.load_more_search(),
+            Page::Playlists => {}
             _ => {}
         }
     }
@@ -7963,6 +7966,10 @@ impl App {
             }
             Page::LikedSongs => {
                 self.refresh_liked_songs();
+                return;
+            }
+            Page::Playlists => {
+                self.load_playlists();
                 return;
             }
             Page::Albums => self.library.albums.reset(),
@@ -15378,6 +15385,7 @@ impl App {
                 }
             }
             Action::LoadMore(page) => self.load_more(page),
+            Action::Prepare(page) => self.ensure_loaded(page),
             Action::LoadWindow { page, position } => self.load_window(page, position),
             Action::RetryWindow(page) => self.retry_window(page),
             Action::LoadMoreRecents => self.load_more_recents(),
@@ -18362,6 +18370,7 @@ mod tests {
         let mut app = test_app("panels-give-way");
         app.attach(&ctx);
         crate::demo::populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.sidebar_width = 400.0;
         app.settings.queue_width = 500.0;
         app.show_queue_panel = true;
@@ -18416,7 +18425,7 @@ mod tests {
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1000.0, 1700.0),
+                    egui::vec2(1000.0, 900.0),
                 )),
                 ..Default::default()
             };
@@ -18505,6 +18514,7 @@ mod tests {
         });
         app.attach(&ctx);
         crate::demo::populate(&mut app);
+        app.settings.sidebar_visible = true;
         app.settings.middle_click_autoscroll = chosen;
         app.open(Page::Playlist("pl1".into()));
         app.show_queue_panel = true;
@@ -27389,8 +27399,9 @@ mod tests {
                 assert!(shown_at.is_none(), "it stays once shown, gone at {width}");
             }
         }
-        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 840.0));
-        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 920.0));
+        // The floating player is narrower than the window by its margins.
+        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 892.0));
+        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 972.0));
         app.backend.shutdown();
     }
 
@@ -36406,7 +36417,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             app.apply_actions(ctx);
@@ -37105,7 +37116,7 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             output
