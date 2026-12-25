@@ -5689,7 +5689,8 @@ mod tests {
         }
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         let control = accessible_node(&tree, "Show the mini player in taskbar", Role::CheckBox);
-        accessible_frame(
+        let pass = ctx.cumulative_pass_nr();
+        let tree = accessible_frame(
             &ctx,
             &mut app,
             vec![accessible_action(
@@ -5698,7 +5699,15 @@ mod tests {
                 None,
             )],
         );
-        assert!(!app.settings.winamp_show_taskbar);
+        // This has failed now and then on Windows runners only, so a
+        // failure says what the click met.
+        assert!(
+            !app.settings.winamp_show_taskbar,
+            "page {:?}, control still there: {}, passes: {}",
+            app.page(),
+            tree.nodes.iter().any(|(id, _)| *id == control),
+            ctx.cumulative_pass_nr() - pass,
+        );
         assert!(!app.settings.winamp_window && !app.switch_intent);
         let path = app.dirs.config.join("winamp-taskbar-choice.json");
         app.settings.save(&path);

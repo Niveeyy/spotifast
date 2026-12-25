@@ -35701,10 +35701,12 @@ mod tests {
         Resident::window_gone(&mut app);
         app.settings.check_for_updates = false;
         app.settings_dirty = true;
-        app.last_settings_save = Instant::now();
         // The first ticks settle what a new context asks for once.
         let mut repaint = Duration::ZERO;
         for _ in 0..3 {
+            // Counted from each tick, so a slow machine leaves the save as
+            // far ahead as a fast one.
+            app.last_settings_save = Instant::now();
             ctx.begin_pass(egui::RawInput::default());
             assert_eq!(app.headless_frame(&ctx), Headless::Wait);
             let mut output = ctx.end_pass();

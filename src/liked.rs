@@ -149,6 +149,8 @@ pub struct LikedSongs {
     windows_read: BTreeSet<u32>,
     moved: bool,
     standing: Standing,
+    /// The time given to the last song liked here, see `like_time`.
+    last_liked: Option<jiff::Timestamp>,
 }
 
 impl LikedSongs {
@@ -513,9 +515,27 @@ impl LikedSongs {
         self.server.fail(error);
     }
 
+    /// The time a song liked at `now` is saved under: always after the one
+    /// liked before it. Songs liked together can read the same time, on
+    /// Windows above all, and would then lose the order they were picked in.
+    fn like_time(&mut self, now: jiff::Timestamp) -> jiff::Timestamp {
+        let just_before = self
+            .last_liked
+            .filter(|last| *last >= now && last.as_second() - now.as_second() <= 1);
+        let time = just_before
+            .and_then(|last| last.checked_add(jiff::SignedDuration::from_nanos(1)).ok())
+            .unwrap_or(now);
+        self.last_liked = Some(time);
+        time
+    }
+
     pub fn change(&mut self, uri: String, saved: bool, track: Track) {
+        self.change_at(uri, saved, track, jiff::Timestamp::now());
+    }
+
+    fn change_at(&mut self, uri: String, saved: bool, track: Track, now: jiff::Timestamp) {
         self.synced = None;
-        let (item, server_origin) = self
+        let known = self
             .server
             .loaded()
             .find(|item| item.track.uri == uri)
@@ -524,16 +544,11 @@ impl LikedSongs {
                 self.changes
                     .get(&uri)
                     .map(|change| (change.item.clone(), change.server_origin))
-            })
-            .unwrap_or_else(|| {
-                (
-                    SavedTrack {
-                        added_at: Some(jiff::Timestamp::now().to_string()),
-                        track,
-                    },
-                    false,
-                )
             });
+        let (item, server_origin) = known.unwrap_or_else(|| {
+            let added_at = Some(self.like_time(now).to_string());
+            (SavedTrack { added_at, track }, false)
+        });
         self.changes.insert(
             uri,
             Change {
@@ -656,7 +671,8 @@ impl LikedSongs {
             }
         }
         removed.sort_unstable();
-        additions.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        // By time, not by text: a time's text leaves out trailing zeros.
+        additions.sort_by_cached_key(|item| std::cmp::Reverse(track_timestamp(item)));
         let shift = Shift {
             added: additions.len() as u32,
             removed,
@@ -1341,6 +1357,36 @@ mod tests {
                 ..Default::default()
             },
         }
+    }
+
+    /// Songs liked in the same tick of the clock keep the order they were
+    /// picked in, whatever their URIs, and so do times whose text sorts the
+    /// other way round.
+    #[test]
+    fn songs_liked_at_the_same_time_show_the_last_one_first() {
+        let shown = |times: [&str; 3]| {
+            let mut songs = LikedSongs::default();
+            for (n, time) in [1, 2, 3].into_iter().zip(times) {
+                let track = item(n).track;
+                songs.change_at(track.uri.clone(), true, track, time.parse().unwrap());
+            }
+            songs
+                .shown()
+                .items
+                .iter()
+                .map(|item| item.track.uri.clone())
+                .collect::<Vec<_>>()
+        };
+        let last_first = [3, 2, 1].map(|n| item(n).track.uri);
+        assert_eq!(shown(["2026-12-25T13:00:00Z"; 3]), last_first);
+        assert_eq!(
+            shown([
+                "2026-12-25T13:00:00Z",
+                "2026-12-25T13:00:00.5Z",
+                "2026-12-25T13:00:00.51Z",
+            ]),
+            last_first
+        );
     }
 
     #[test]
