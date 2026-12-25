@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Spotifast\n"
 "Report-Msgid-Bugs-To: https://github.com/Niveeyy/spotifast/blob/main/"
 "CONTRIBUTING.md\n"
-"POT-Creation-Date: 2026-12-25 01:38+0000\n"
+"POT-Creation-Date: 2026-12-25 01:43+0000\n"
 "PO-Revision-Date: 2026-09-09 13:30+0000\n"
 "Last-Translator: Spotifast contributors\n"
 "Language-Team: Swedish\n"
@@ -28,14 +28,14 @@ msgstr "Pausa {name}"
 msgid "Play {name}"
 msgstr "Spela {name}"
 
-#: src/ui/sidebar.rs:341 src/app.rs:5267 src/app.rs:36885
-#: src/ui/collection.rs:3684 src/ui/collection.rs:3990
+#: src/ui/sidebar.rs:341 src/app.rs:5267 src/app.rs:36886
+#: src/ui/collection.rs:3684 src/ui/collection.rs:4196
 msgid "Playlist"
 msgstr "Spellista"
 
 #: src/ui/sidebar.rs:347 src/ui/friends.rs:316 src/ui/widgets.rs:1131
-#: src/app.rs:5241 src/app.rs:36890 src/ui/artist.rs:533 src/ui/artist.rs:560
-#: src/ui/artist.rs:688 src/ui/collection.rs:3982 src/ui/home.rs:108
+#: src/app.rs:5241 src/app.rs:36891 src/ui/artist.rs:533 src/ui/artist.rs:560
+#: src/ui/artist.rs:688 src/ui/collection.rs:4188 src/ui/home.rs:108
 #: src/ui/home.rs:1058 src/ui/keys.rs:401 src/ui/palette.rs:126
 #: src/ui/winamp/playlist.rs:658
 msgid "Liked Songs"
@@ -103,22 +103,22 @@ msgid "Library"
 msgstr "Bibliotek"
 
 #: src/ui/sidebar.rs:1184 src/ui/sidebar.rs:1261 src/app.rs:11614
-#: src/model.rs:925 src/ui/search.rs:683
+#: src/model.rs:925 src/ui/search.rs:736
 msgid "Playlists"
 msgstr "Spellistor"
 
 #: src/ui/sidebar.rs:1185 src/ui/sidebar.rs:1262 src/model.rs:924
-#: src/model.rs:1095 src/ui/palette.rs:131 src/ui/search.rs:610
+#: src/model.rs:1095 src/ui/palette.rs:131 src/ui/search.rs:663
 msgid "Albums"
 msgstr "Album"
 
 #: src/ui/sidebar.rs:1186 src/ui/sidebar.rs:1263 src/model.rs:923
-#: src/ui/palette.rs:132 src/ui/search.rs:535
+#: src/ui/palette.rs:132 src/ui/search.rs:588
 msgid "Artists"
 msgstr "Artister"
 
 #: src/ui/sidebar.rs:1187 src/ui/sidebar.rs:1264 src/model.rs:926
-#: src/ui/palette.rs:133 src/ui/search.rs:734
+#: src/ui/palette.rs:133 src/ui/search.rs:787
 msgid "Podcasts"
 msgstr "Poddar"
 
@@ -145,7 +145,7 @@ msgstr "Skapa spellista"
 
 #: src/ui/sidebar.rs:1454 src/ui/widgets.rs:1567 src/app.rs:5302
 #: src/ui/artist.rs:383 src/ui/artist.rs:871 src/ui/home.rs:830
-#: src/ui/search.rs:168 src/ui/search.rs:499 src/ui/winamp/playlist.rs:751
+#: src/ui/search.rs:168 src/ui/search.rs:552 src/ui/winamp/playlist.rs:751
 msgid "Artist"
 msgstr "Artist"
 
@@ -168,8 +168,8 @@ msgid "Sort by recently played"
 msgstr "Sortera efter nyligen spelade"
 
 #: src/ui/sidebar.rs:2257 src/ui/player_bar.rs:1092 src/ui/widgets.rs:1655
-#: src/ui/artist.rs:953 src/ui/collection.rs:384 src/ui/new_releases.rs:117
-#: src/ui/prerelease.rs:373 src/ui/search.rs:417 src/ui/show.rs:396
+#: src/ui/artist.rs:953 src/ui/collection.rs:392 src/ui/new_releases.rs:117
+#: src/ui/prerelease.rs:373 src/ui/search.rs:467 src/ui/show.rs:396
 msgid "Play"
 msgstr "Spela"
 
@@ -192,7 +192,7 @@ msgstr[1] "Spellista • {count} låtar"
 #. Translators: Keep {count} exactly as written. It becomes a number of songs.
 #. Translators: Keep {count} exactly as written. It becomes the number of selected songs.
 #. Translators: {count} is a number of songs.
-#: src/i18n.rs:213 src/ui/widgets.rs:807 src/ui/collection.rs:4098
+#: src/i18n.rs:213 src/ui/widgets.rs:807 src/ui/collection.rs:4304
 #, rust-format
 msgid "{count} song"
 msgid_plural "{count} songs"
@@ -249,7 +249,7 @@ msgstr "Spara i Gillade låtar"
 msgid "Done"
 msgstr "Klar"
 
-#: src/ui/player_bar.rs:1031 src/ui/player_bar.rs:1038 src/ui/collection.rs:438
+#: src/ui/player_bar.rs:1031 src/ui/player_bar.rs:1038 src/ui/collection.rs:446
 #: src/ui/new_releases.rs:147
 msgid "Shuffle"
 msgstr "Blanda"
@@ -258,13 +258,14 @@ msgstr "Blanda"
 msgid "Previous"
 msgstr "Föregående"
 
-#: src/ui/player_bar.rs:1070 src/ui/lyrics.rs:845 src/ui/widgets.rs:3663
-#: src/ui/widgets.rs:3734 src/ui/widgets.rs:3761 src/app.rs:14895
-#: src/app.rs:14952 src/app.rs:20225 src/ui/collection.rs:1351
+#: src/ui/player_bar.rs:1070 src/ui/lyrics.rs:845 src/ui/widgets.rs:3666
+#: src/ui/widgets.rs:3737 src/ui/widgets.rs:3764 src/app.rs:14895
+#: src/app.rs:14952 src/app.rs:20225 src/ui/collection.rs:1359
 msgid "Loading…"
 msgstr "Läser in…"
 
-#: src/ui/player_bar.rs:1090 src/ui/friends.rs:220 src/ui/collection.rs:382
+#: src/ui/player_bar.rs:1090 src/ui/friends.rs:220 src/ui/collection.rs:390
+#: src/ui/search.rs:465
 msgid "Pause"
 msgstr "Pausa"
 
@@ -416,8 +417,8 @@ msgstr "Härnäst"
 msgid "Next up"
 msgstr "Sedan"
 
-#: src/ui/queue.rs:655 src/ui/queue.rs:688 src/ui/widgets.rs:3795
-#: src/ui/collection.rs:2593 src/ui/prerelease.rs:291
+#: src/ui/queue.rs:655 src/ui/queue.rs:688 src/ui/widgets.rs:3798
+#: src/ui/collection.rs:2601 src/ui/prerelease.rs:291
 msgid "Retry"
 msgstr "Försök igen"
 
@@ -443,22 +444,21 @@ msgid "Play a song to see its lyrics."
 msgstr "Spela en låt för att se texten."
 
 #: src/ui/lyrics.rs:479 src/ui/lyrics.rs:496 src/ui/artist.rs:440
-#: src/ui/artist.rs:468 src/ui/artist.rs:612 src/ui/collection.rs:801
-#: src/ui/collection.rs:3176 src/ui/collection.rs:3314
-#: src/ui/collection.rs:3340 src/ui/collection.rs:3504
-#: src/ui/collection.rs:3622 src/ui/collection.rs:3648
-#: src/ui/collection.rs:3962 src/ui/home.rs:25 src/ui/library.rs:45
-#: src/ui/search.rs:100 src/ui/show.rs:66 src/ui/show.rs:112 src/ui/show.rs:142
+#: src/ui/artist.rs:468 src/ui/artist.rs:612 src/ui/collection.rs:809
+#: src/ui/collection.rs:3184 src/ui/collection.rs:3322
+#: src/ui/collection.rs:3348 src/ui/collection.rs:3512
+#: src/ui/collection.rs:3639 src/ui/collection.rs:4168 src/ui/home.rs:25
+#: src/ui/library.rs:45 src/ui/search.rs:100 src/ui/show.rs:66
+#: src/ui/show.rs:112 src/ui/show.rs:142
 msgid "You're offline"
 msgstr "Du är offline"
 
 #: src/ui/lyrics.rs:482 src/ui/lyrics.rs:499 src/ui/artist.rs:443
-#: src/ui/artist.rs:471 src/ui/artist.rs:615 src/ui/collection.rs:804
-#: src/ui/collection.rs:3179 src/ui/collection.rs:3317
-#: src/ui/collection.rs:3343 src/ui/collection.rs:3507
-#: src/ui/collection.rs:3625 src/ui/collection.rs:3651
-#: src/ui/collection.rs:3965 src/ui/home.rs:34 src/ui/library.rs:48
-#: src/ui/show.rs:69 src/ui/show.rs:115 src/ui/show.rs:145
+#: src/ui/artist.rs:471 src/ui/artist.rs:615 src/ui/collection.rs:812
+#: src/ui/collection.rs:3187 src/ui/collection.rs:3325
+#: src/ui/collection.rs:3351 src/ui/collection.rs:3515
+#: src/ui/collection.rs:3642 src/ui/collection.rs:4171 src/ui/home.rs:34
+#: src/ui/library.rs:48 src/ui/show.rs:69 src/ui/show.rs:115 src/ui/show.rs:145
 msgid "Vaultify will reconnect automatically when your connection returns."
 msgstr "Vaultify ansluter automatiskt igen när din anslutning återställs."
 
@@ -636,12 +636,12 @@ msgctxt "artist"
 msgid "Follow"
 msgstr "Följ"
 
-#: src/ui/widgets.rs:1689 src/ui/collection.rs:3766 src/ui/collection.rs:3792
+#: src/ui/widgets.rs:1689 src/ui/collection.rs:3761 src/ui/collection.rs:3787
 #: src/ui/show.rs:243
 msgid "Remove from Your Library"
 msgstr "Ta bort från Ditt bibliotek"
 
-#: src/ui/widgets.rs:1690 src/ui/collection.rs:3765
+#: src/ui/widgets.rs:1690 src/ui/collection.rs:3760
 msgid "Add to Your Library"
 msgstr "Lägg till i Ditt bibliotek"
 
@@ -672,74 +672,74 @@ msgid "Play {title}, {subtitle}"
 msgstr "Spela {title}, {subtitle}"
 
 #. Translators: The label beside the pointer while songs are dragged. {name} is the first song's name and {count} how many more songs are dragged with it.
-#: src/ui/widgets.rs:3148
+#: src/ui/widgets.rs:3151
 #, rust-format
 msgid "{name} + {count} more"
 msgid_plural "{name} + {count} more"
 msgstr[0] "{name} + {count} till"
 msgstr[1] "{name} + {count} till"
 
-#: src/ui/widgets.rs:3586
+#: src/ui/widgets.rs:3589
 msgid "Scroll left"
 msgstr "Rulla åt vänster"
 
-#: src/ui/widgets.rs:3593
+#: src/ui/widgets.rs:3596
 msgid "Scroll right"
 msgstr "Rulla åt höger"
 
-#: src/ui/widgets.rs:3772 src/app.rs:20631 src/app.rs:20645
+#: src/ui/widgets.rs:3775 src/app.rs:20631 src/app.rs:20645
 msgid "Network connection error. Check your connection."
 msgstr "Nätverksanslutningsfel. Kontrollera din anslutning."
 
-#: src/ui/widgets.rs:4082
+#: src/ui/widgets.rs:4085
 msgid "Cut"
 msgstr "Klipp ut"
 
-#: src/ui/widgets.rs:4087 src/ui/widgets.rs:4552
+#: src/ui/widgets.rs:4090 src/ui/widgets.rs:4555
 msgid "Copy"
 msgstr "Kopiera"
 
-#: src/ui/widgets.rs:4092
+#: src/ui/widgets.rs:4095
 msgid "Paste"
 msgstr "Klistra in"
 
-#: src/ui/widgets.rs:4109
+#: src/ui/widgets.rs:4112
 msgid "Select all"
 msgstr "Markera allt"
 
-#: src/ui/widgets.rs:4216
+#: src/ui/widgets.rs:4219
 msgid "Clear"
 msgstr "Rensa"
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
-#: src/ui/widgets.rs:4247
+#: src/ui/widgets.rs:4250
 #, rust-format
 msgid "Built with love by {name}"
 msgstr "Byggd med kärlek av {name}"
 
 #. Translators: {name} is replaced by the fork maintainer's name, shown as a link.
-#: src/ui/widgets.rs:4268
+#: src/ui/widgets.rs:4271
 #, rust-format
 msgid "Vaultify fork of Spotifast by {name}"
 msgstr "Vaultify, en fork av Spotifast av {name}"
 
-#: src/ui/widgets.rs:4403
+#: src/ui/widgets.rs:4406
 msgid "Host"
 msgstr "Värd"
 
-#: src/ui/widgets.rs:4420
+#: src/ui/widgets.rs:4423
 msgid "Port"
 msgstr "Port"
 
-#: src/ui/widgets.rs:4438
+#: src/ui/widgets.rs:4441
 msgid "Username"
 msgstr "Användarnamn"
 
-#: src/ui/widgets.rs:4449
+#: src/ui/widgets.rs:4452
 msgid "Password"
 msgstr "Lösenord"
 
-#: src/ui/widgets.rs:4467
+#: src/ui/widgets.rs:4470
 msgid ""
 "Proxy login applies to Web requests. Local playback uses this proxy only "
 "without a login."
@@ -747,7 +747,7 @@ msgstr ""
 "Proxyinloggningen gäller webbförfrågningar. Lokal uppspelning använder bara "
 "proxyn om ingen inloggning anges."
 
-#: src/ui/widgets.rs:4471
+#: src/ui/widgets.rs:4474
 msgid ""
 "Spotify hostnames are resolved by the proxy. Local playback connects "
 "directly."
@@ -755,7 +755,7 @@ msgstr ""
 "Spotifys värdnamn slås upp av proxyn. Lokal uppspelning ansluter direkt."
 
 #. Translators: shown on the Copy button for a moment after it copied.
-#: src/ui/widgets.rs:4554 src/app.rs:17930
+#: src/ui/widgets.rs:4557 src/app.rs:17930
 msgid "Copied"
 msgstr "Kopierat"
 
@@ -1001,7 +1001,7 @@ msgid "Queue cleared"
 msgstr "Kön rensad"
 
 #. Translators: Keep {date} unchanged. It is a date in YYYY-MM-DD form.
-#: src/app.rs:9258 src/app.rs:36875
+#: src/app.rs:9258 src/app.rs:36876
 #, rust-format
 msgid "Queue {date}"
 msgstr "Kö {date}"
@@ -1146,7 +1146,7 @@ msgstr "Kunde inte läsa in albumets låtar i ordning. Försök igen"
 msgid "Nothing is playing. Pick something first"
 msgstr "Inget spelas. Välj något först"
 
-#: src/app.rs:13103 src/ui/collection.rs:1349
+#: src/app.rs:13103 src/ui/collection.rs:1357
 msgid "You're offline. Reconnect to load more songs."
 msgstr "Du är offline. Anslut igen för att läsa in fler låtar."
 
@@ -1375,7 +1375,7 @@ msgstr "Kunde inte ladda upp omslaget: {error}. Försök igen."
 
 #. Translators: Keep {track} unchanged. It is the name of the song,
 #. playlist, album, or artist the radio is based on, not translated.
-#: src/app.rs:36895 src/app/radio.rs:38
+#: src/app.rs:36896 src/app/radio.rs:38
 #, rust-format
 msgid "{track} Radio"
 msgstr "{track}-radio"
@@ -2243,7 +2243,7 @@ msgstr "Inloggningar sparas i systemets lösenordslager när det finns."
 msgid "Checking…"
 msgstr "Kontrollerar…"
 
-#: src/ui/settings.rs:2525 src/ui/collection.rs:1343 src/ui/collection.rs:1375
+#: src/ui/settings.rs:2525 src/ui/collection.rs:1351 src/ui/collection.rs:1383
 msgid "Unavailable"
 msgstr "Inte tillgänglig"
 
@@ -2812,11 +2812,11 @@ msgctxt "filter"
 msgid "All"
 msgstr "Alla"
 
-#: src/model.rs:922 src/ui/search.rs:450
+#: src/model.rs:922 src/ui/search.rs:503
 msgid "Songs"
 msgstr "Låtar"
 
-#: src/model.rs:927 src/ui/library.rs:17 src/ui/search.rs:295
+#: src/model.rs:927 src/ui/library.rs:17 src/ui/search.rs:299
 msgid "Episodes"
 msgstr "Avsnitt"
 
@@ -2980,7 +2980,7 @@ msgid_plural "{count} followers"
 msgstr[0] "{count} följare"
 msgstr[1] "{count} följare"
 
-#: src/ui/artist.rs:944 src/ui/collection.rs:370 src/ui/show.rs:220
+#: src/ui/artist.rs:944 src/ui/collection.rs:378 src/ui/show.rs:220
 #: src/ui/show.rs:387
 msgid "Starting…"
 msgstr "Startar…"
@@ -2990,63 +2990,63 @@ msgctxt "artist"
 msgid "Following"
 msgstr "Följer"
 
-#: src/ui/artist.rs:983 src/ui/collection.rs:494 src/ui/show.rs:261
+#: src/ui/artist.rs:983 src/ui/collection.rs:502 src/ui/show.rs:261
 #: src/ui/show.rs:474
 msgid "More"
 msgstr "Mer"
 
-#: src/ui/collection.rs:129
+#: src/ui/collection.rs:142
 msgid "Enlarge cover"
 msgstr "Förstora omslaget"
 
-#: src/ui/collection.rs:389
+#: src/ui/collection.rs:397
 msgid "No playable songs in this view"
 msgstr "Inga spelbara låtar i den här vyn"
 
-#: src/ui/collection.rs:436 src/ui/new_releases.rs:145
+#: src/ui/collection.rs:444 src/ui/new_releases.rs:145
 msgid "Shuffle off"
 msgstr "Stäng av blandning"
 
-#: src/ui/collection.rs:477 src/ui/collection.rs:505
+#: src/ui/collection.rs:485 src/ui/collection.rs:513
 msgid "Save as playlist"
 msgstr "Spara som spellista"
 
-#: src/ui/collection.rs:532
+#: src/ui/collection.rs:540
 msgid "Filter"
 msgstr "Filtrera"
 
-#: src/ui/collection.rs:552
+#: src/ui/collection.rs:560
 msgid "Refreshing…"
 msgstr "Uppdaterar…"
 
-#: src/ui/collection.rs:554 src/ui/devices.rs:413
+#: src/ui/collection.rs:562 src/ui/devices.rs:413
 msgid "Refresh"
 msgstr "Uppdatera"
 
-#: src/ui/collection.rs:849
+#: src/ui/collection.rs:857
 msgctxt "column heading"
 msgid "ARTIST"
 msgstr "ARTIST"
 
-#: src/ui/collection.rs:1015
+#: src/ui/collection.rs:1023
 msgid "Sort by duration"
 msgstr "Sortera efter längd"
 
-#: src/ui/collection.rs:2233
+#: src/ui/collection.rs:2241
 msgid "Nothing here yet"
 msgstr "Här finns inget än"
 
-#: src/ui/collection.rs:2234
+#: src/ui/collection.rs:2242
 msgid "Added songs appear here."
 msgstr "Tillagda låtar visas här."
 
 #. Translators: {number} is the disc's number on an album of several discs.
-#: src/ui/collection.rs:2559
+#: src/ui/collection.rs:2567
 #, rust-format
 msgid "Disc {number}"
 msgstr "Skiva {number}"
 
-#: src/ui/collection.rs:3057 src/ui/home.rs:68
+#: src/ui/collection.rs:3065 src/ui/home.rs:68
 msgid "Your top songs"
 msgstr "Dina topplåtar"
 
@@ -3062,16 +3062,20 @@ msgstr "Offentlig spellista"
 msgid "Private Playlist"
 msgstr "Privat spellista"
 
-#: src/ui/collection.rs:3791
+#: src/ui/collection.rs:3786
 msgid "Save to Your Library"
 msgstr "Spara i Ditt bibliotek"
 
-#: src/ui/collection.rs:3858
+#: src/ui/collection.rs:4009
+msgid "More from your library"
+msgstr "Mer från ditt bibliotek"
+
+#: src/ui/collection.rs:4068
 msgid "Local album"
 msgstr "Lokalt album"
 
 #. Translators: {count} is the number of people who saved a playlist.
-#: src/ui/collection.rs:4110
+#: src/ui/collection.rs:4316
 #, rust-format
 msgid "{count} save"
 msgid_plural "{count} saves"
@@ -3080,7 +3084,7 @@ msgstr[1] "{count} sparningar"
 
 #. Translators: {count} is a number of songs and {duration} their total
 #. length, such as "2 hr 13 min".
-#: src/ui/collection.rs:4123
+#: src/ui/collection.rs:4329
 #, rust-format
 msgid "{count} song, {duration}"
 msgid_plural "{count} songs, {duration}"
@@ -3088,19 +3092,19 @@ msgstr[0] "{count} låt, {duration}"
 msgstr[1] "{count} låtar, {duration}"
 
 #. Translators: {name} is the name of someone who added songs to the playlist.
-#: src/ui/collection.rs:4193
+#: src/ui/collection.rs:4399
 #, rust-format
 msgid "with {name}"
 msgstr "med {name}"
 
 #. Translators: {first} and {second} are names of people who added songs.
-#: src/ui/collection.rs:4197
+#: src/ui/collection.rs:4403
 #, rust-format
 msgid "with {first} and {second}"
 msgstr "med {first} och {second}"
 
 #. Translators: {count} is how many other people added songs to the playlist.
-#: src/ui/collection.rs:4204
+#: src/ui/collection.rs:4410
 #, rust-format
 msgid "and {count} other"
 msgid_plural "and {count} others"
@@ -3355,7 +3359,7 @@ msgid "New releases"
 msgstr "Nya släpp"
 
 #. Translators: {owner} is the name of the playlist's owner.
-#: src/ui/home.rs:489 src/ui/search.rs:638
+#: src/ui/home.rs:489 src/ui/search.rs:691
 #, rust-format
 msgid "By {owner}"
 msgstr "Av {owner}"
@@ -3905,7 +3909,7 @@ msgid "Album • {artists}"
 msgstr "Album • {artists}"
 
 #. Translators: Precedes the song's artist names, which follow as links.
-#: src/ui/search.rs:376
+#: src/ui/search.rs:409
 msgid "Song • "
 msgstr "Låt • "
 

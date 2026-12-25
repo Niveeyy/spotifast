@@ -98,12 +98,6 @@ pub(super) fn hero_images<'a>(
 }
 
 pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
-    let palette = app.palette;
-    let art = app.backend.art().clone();
-    let softened = hero
-        .images
-        .thumbnail
-        .and_then(|uri| app.softened_covers.texture(ui.ctx(), &art, uri));
     ui.add_space(12.0);
     let cover_size = if ui.available_width() > 720.0 {
         HERO_ART
@@ -112,131 +106,145 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
-        // Clicking the cover shows it enlarged (#586).
-        let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
-        let sense = if hero.album_uri.is_some() {
-            Sense::click_and_drag()
-        } else if enlarged.is_some() {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(cover_size), sense);
-        if let Some(uri) = hero.album_uri {
-            widgets::set_album_drag(ui.ctx(), &response, uri, hero.title, hero.images.image);
-        }
-        if let Some(url) = enlarged {
-            let label = gettext(app.locale, "Enlarge cover");
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
-            });
-            theme::focus_ring(ui, &response);
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                app.actions.push(Action::ShowDialog(Dialog::CoverArt {
-                    url: url.to_string(),
-                    shown: hero.images.image.map(str::to_string),
-                    title: hero.title.to_string(),
-                }));
-            }
-        }
-        let radius = if hero.round { cover_size / 2.0 } else { 6.0 };
-        widgets::paint_shadow(ui, &palette, rect, radius);
-        if hero.liked {
-            super::sidebar::liked_cover(ui, rect, radius);
-        } else {
-            widgets::paint_cover_with_thumbnail(
-                ui,
-                &palette,
-                widgets::CoverSources {
-                    requested: hero.images.image,
-                    previous: hero.images.previous,
-                    softened: softened.as_ref(),
-                    thumbnail: hero.images.thumbnail,
-                    align_thumbnail: hero.images.align_thumbnail,
-                },
-                rect,
-                radius,
-                if hero.round { Icon::User } else { Icon::Music },
-                Some(app.backend.art()),
-            );
-        }
+        hero_cover(app, ui, &hero, cover_size, 6.0);
         ui.vertical(|ui| {
-            let width = ui.available_width();
-            ui.set_width(width);
+            ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space(cover_size * 0.08);
-            theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
-            let mut size = if cover_size > 200.0 { 56.0 } else { 40.0 };
-            loop {
-                let galley = ui.painter().layout_no_wrap(
-                    hero.title.to_string(),
-                    theme::bold(size),
-                    palette.text,
-                );
-                if galley.size().x <= width || size <= 22.0 {
-                    break;
-                }
-                size -= 6.0;
-            }
-            if let Some(uri) = hero.album_uri {
-                let response =
-                    theme::draggable_text(ui, hero.title, theme::bold(size), palette.text);
-                widgets::set_album_drag(ui.ctx(), &response, uri, hero.title, hero.images.image);
-            } else {
-                theme::text(ui, hero.title, theme::bold(size), palette.text);
-            }
-            if let Some(description) = &hero.description
-                && !description.is_empty()
-            {
-                hero_description(app, ui, &palette, description);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(avatar) = &hero.avatar {
-                    let size = 18.0;
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-                    let url = match avatar {
-                        Avatar::Placeholder => None,
-                        Avatar::Url(url) => Some(url.as_str()),
-                    };
-                    widgets::paint_cover(
-                        ui,
-                        &palette,
-                        url,
-                        rect,
-                        size / 2.0,
-                        Icon::User,
-                        Some(&art),
-                    );
-                }
-                for (index, (text, page)) in hero.byline.iter().enumerate() {
-                    if index > 0 {
-                        theme::text(ui, "•", theme::regular(13.5), palette.secondary);
-                    }
-                    let response = match page {
-                        Some(page) => {
-                            let response =
-                                theme::link(ui, text, theme::semibold(13.5), palette.text);
-                            if response.clicked() {
-                                app.actions.push(Action::Open(page.clone()));
-                            }
-                            response
-                        }
-                        None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
-                    };
-                    if let Some((at, tooltip)) = &hero.byline_tooltip
-                        && *at == index
-                    {
-                        response.on_hover_text(tooltip);
-                    }
-                }
-            });
+            hero_words(app, ui, &hero, if cover_size > 200.0 { 56.0 } else { 40.0 });
         });
     });
     ui.add_space(20.0);
+}
+
+/// The hero's cover, which shows enlarged on a click.
+fn hero_cover(app: &mut App, ui: &mut egui::Ui, hero: &Hero<'_>, cover_size: f32, corner: f32) {
+    let palette = app.palette;
+    let art = app.backend.art().clone();
+    let softened = hero
+        .images
+        .thumbnail
+        .and_then(|uri| app.softened_covers.texture(ui.ctx(), &art, uri));
+    // Clicking the cover shows it enlarged (#586).
+    let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
+    let sense = if hero.album_uri.is_some() {
+        Sense::click_and_drag()
+    } else if enlarged.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(cover_size), sense);
+    if let Some(uri) = hero.album_uri {
+        widgets::set_album_drag(ui.ctx(), &response, uri, hero.title, hero.images.image);
+    }
+    if let Some(url) = enlarged {
+        let label = gettext(app.locale, "Enlarge cover");
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
+        theme::focus_ring(ui, &response);
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            app.actions.push(Action::ShowDialog(Dialog::CoverArt {
+                url: url.to_string(),
+                shown: hero.images.image.map(str::to_string),
+                title: hero.title.to_string(),
+            }));
+        }
+    }
+    let radius = if hero.round { cover_size / 2.0 } else { corner };
+    widgets::paint_shadow(ui, &palette, rect, radius);
+    if hero.liked {
+        super::sidebar::liked_cover(ui, rect, radius);
+    } else {
+        widgets::paint_cover_with_thumbnail(
+            ui,
+            &palette,
+            widgets::CoverSources {
+                requested: hero.images.image,
+                previous: hero.images.previous,
+                softened: softened.as_ref(),
+                thumbnail: hero.images.thumbnail,
+                align_thumbnail: hero.images.align_thumbnail,
+            },
+            rect,
+            radius,
+            if hero.round { Icon::User } else { Icon::Music },
+            Some(app.backend.art()),
+        );
+    }
+}
+
+/// What the hero says beside or under its cover: what it is, its title as
+/// large as `title_size` allows on one line, and its byline.
+fn hero_words(app: &mut App, ui: &mut egui::Ui, hero: &Hero<'_>, title_size: f32) {
+    let palette = app.palette;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
+    let width = ui.available_width();
+    let mut size = title_size;
+    loop {
+        let galley =
+            ui.painter()
+                .layout_no_wrap(hero.title.to_string(), theme::bold(size), palette.text);
+        if galley.size().x <= width || size <= 22.0 {
+            break;
+        }
+        size -= 6.0;
+    }
+    if let Some(uri) = hero.album_uri {
+        let response = theme::draggable_text(ui, hero.title, theme::bold(size), palette.text);
+        widgets::set_album_drag(ui.ctx(), &response, uri, hero.title, hero.images.image);
+    } else {
+        theme::text(ui, hero.title, theme::bold(size), palette.text);
+    }
+    if let Some(description) = &hero.description
+        && !description.is_empty()
+    {
+        hero_description(app, ui, &palette, description);
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if let Some(avatar) = &hero.avatar {
+            let size = 18.0;
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+            let url = match avatar {
+                Avatar::Placeholder => None,
+                Avatar::Url(url) => Some(url.as_str()),
+            };
+            widgets::paint_cover(
+                ui,
+                &palette,
+                url,
+                rect,
+                size / 2.0,
+                Icon::User,
+                Some(app.backend.art()),
+            );
+        }
+        for (index, (text, page)) in hero.byline.iter().enumerate() {
+            if index > 0 {
+                theme::text(ui, "•", theme::regular(13.5), palette.secondary);
+            }
+            let response = match page {
+                Some(page) => {
+                    let response = theme::link(ui, text, theme::semibold(13.5), palette.text);
+                    if response.clicked() {
+                        app.actions.push(Action::Open(page.clone()));
+                    }
+                    response
+                }
+                None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
+            };
+            if let Some((at, tooltip)) = &hero.byline_tooltip
+                && *at == index
+            {
+                response.on_hover_text(tooltip);
+            }
+        }
+    });
 }
 
 /// A description on one line, its links clickable as in Spotify: a Spotify
@@ -3512,8 +3520,6 @@ pub fn album(app: &mut App, ui: &mut egui::Ui, id: &str) {
             app.actions
                 .push(Action::RequestPlayCounts(album.uri.clone()));
             let show_plays = app.has_play_counts(&album.uri);
-            album_hero(app, ui, album, &page.tracks, preview.as_deref());
-            let saved = app.is_saved(&album.uri).unwrap_or(false);
             let sort = app.table_sorts.get(&Page::Album(id.to_string())).copied();
             let table_view = prepare_table_view(
                 ui,
@@ -3528,131 +3534,125 @@ pub fn album(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 page.tracks.revision,
             );
             let album_view = table_view.view_uris.as_ref().map(Arc::clone);
-            let actions = album_actions(app.locale, album, saved, album_view);
-            if !app.network_reachable {
-                disabled_actions_row(app, ui, actions, None);
-            } else {
-                actions_row(app, ui, actions, None);
-            }
-            table(
+            let enabled = app.network_reachable;
+            let preview = preview.as_deref();
+            album_page(
                 app,
                 ui,
-                Table {
-                    items: &items,
-                    row_offset: page.tracks.base_offset,
-                    pagination: Some(TablePagination {
-                        total: page
-                            .tracks
-                            .total
-                            .or(album.total_tracks)
-                            .unwrap_or(items.len() as u32),
-                        loaded_count: items.len(),
-                        positions: None,
-                    }),
-                    context: RowContext::Context {
-                        uri: album.uri.clone(),
-                        editable_playlist: None,
-                    },
-                    editable_playlist_name: None,
-                    show_album: false,
-                    show_cover: false,
-                    show_added: false,
-                    show_added_by: false,
-                    show_plays,
-                    page: Page::Album(id.to_string()),
-                    loading: page.tracks.loading,
-                    error: page.tracks.error.as_deref(),
-                    can_load_more: page.tracks.can_load_more(),
-                    filter: "",
-                    items_revision: page.tracks.revision,
-                    plays_shown_rows: false,
-                },
-            );
-            ui.add_space(24.0);
-            if let Some(date) = &album.release_date {
-                theme::text(
-                    ui,
-                    util::format_date(app.locale, date),
-                    theme::regular(12.5),
-                    palette.secondary,
-                );
-            }
-            // Labels file the same line under both kinds of copyright;
-            // one line wearing both marks reads better than the line twice.
-            let mut credits: Vec<(String, Vec<&str>)> = Vec::new();
-            for copyright in &album.copyrights {
-                let core = copyright
-                    .text
-                    .trim_start_matches(['©', '℗'])
-                    .trim_start_matches("(C)")
-                    .trim_start_matches("(P)")
-                    .trim()
-                    .to_string();
-                let mark = if copyright.kind == "P" { "℗" } else { "©" };
-                match credits.iter_mut().find(|(held, _)| *held == core) {
-                    Some((_, marks)) => {
-                        if !marks.contains(&mark) {
-                            marks.push(mark);
+                album,
+                &page.tracks,
+                preview,
+                album_view,
+                enabled,
+                |app, ui| {
+                    table(
+                        app,
+                        ui,
+                        Table {
+                            items: &items,
+                            row_offset: page.tracks.base_offset,
+                            pagination: Some(TablePagination {
+                                total: page
+                                    .tracks
+                                    .total
+                                    .or(album.total_tracks)
+                                    .unwrap_or(items.len() as u32),
+                                loaded_count: items.len(),
+                                positions: None,
+                            }),
+                            context: RowContext::Context {
+                                uri: album.uri.clone(),
+                                editable_playlist: None,
+                            },
+                            editable_playlist_name: None,
+                            show_album: false,
+                            show_cover: false,
+                            show_added: false,
+                            show_added_by: false,
+                            show_plays,
+                            page: Page::Album(id.to_string()),
+                            loading: page.tracks.loading,
+                            error: page.tracks.error.as_deref(),
+                            can_load_more: page.tracks.can_load_more(),
+                            filter: "",
+                            items_revision: page.tracks.revision,
+                            plays_shown_rows: false,
+                        },
+                    );
+                    ui.add_space(24.0);
+                    if let Some(date) = &album.release_date {
+                        theme::text(
+                            ui,
+                            util::format_date(app.locale, date),
+                            theme::regular(12.5),
+                            palette.secondary,
+                        );
+                    }
+                    // Labels file the same line under both kinds of copyright;
+                    // one line wearing both marks reads better than the line twice.
+                    let mut credits: Vec<(String, Vec<&str>)> = Vec::new();
+                    for copyright in &album.copyrights {
+                        let core = copyright
+                            .text
+                            .trim_start_matches(['©', '℗'])
+                            .trim_start_matches("(C)")
+                            .trim_start_matches("(P)")
+                            .trim()
+                            .to_string();
+                        let mark = if copyright.kind == "P" { "℗" } else { "©" };
+                        match credits.iter_mut().find(|(held, _)| *held == core) {
+                            Some((_, marks)) => {
+                                if !marks.contains(&mark) {
+                                    marks.push(mark);
+                                }
+                            }
+                            None => credits.push((core, vec![mark])),
                         }
                     }
-                    None => credits.push((core, vec![mark])),
+                    for (core, marks) in credits {
+                        theme::text(
+                            ui,
+                            format!("{} {core}", marks.join(" ")),
+                            theme::regular(11.5),
+                            palette.dim,
+                        );
+                    }
+                    library_shelf(app, ui, album);
+                },
+            );
+        }
+        Loadable::Loading | Loadable::NotLoaded | Loadable::Failed(_) => {
+            let failure = match &page.album {
+                Loadable::Failed(error) => Some(error.as_str()),
+                _ => None,
+            };
+            let offline = !app.network_reachable
+                || failure.is_some_and(|error| {
+                    error.contains("network error") || error.contains("Network connection error")
+                });
+            let below = |app: &mut App, ui: &mut egui::Ui| {
+                if offline {
+                    widgets::empty_state(
+                        ui,
+                        &app.palette,
+                        Icon::WifiOff,
+                        &gettext(app.locale, "You're offline"),
+                        &gettext(
+                            app.locale,
+                            "Vaultify will reconnect automatically when your connection returns.",
+                        ),
+                    );
+                } else if let Some(error) = failure {
+                    widgets::error_row(ui, app, error, Some(Page::Album(id.to_string())));
+                } else {
+                    widgets::skeleton_rows(ui, &app.palette, app.locale, 8);
                 }
-            }
-            for (core, marks) in credits {
-                theme::text(
-                    ui,
-                    format!("{} {core}", marks.join(" ")),
-                    theme::regular(11.5),
-                    palette.dim,
-                );
-            }
-        }
-        Loadable::Loading | Loadable::NotLoaded => {
+            };
             if let Some(album) = &preview {
-                album_hero(app, ui, album, &page.tracks, None);
-                album_loading_actions(app, ui, album);
+                album_page(app, ui, album, &page.tracks, None, None, false, below);
             } else {
                 ui.add_space(40.0);
-            }
-            if !app.network_reachable {
-                widgets::empty_state(
-                    ui,
-                    &app.palette,
-                    Icon::WifiOff,
-                    &gettext(app.locale, "You're offline"),
-                    &gettext(
-                        app.locale,
-                        "Vaultify will reconnect automatically when your connection returns.",
-                    ),
-                );
-            } else {
-                widgets::skeleton_rows(ui, &app.palette, app.locale, 8);
-            }
-        }
-        Loadable::Failed(error) => {
-            let error = error.clone();
-            if let Some(album) = &preview {
-                album_hero(app, ui, album, &page.tracks, None);
-                album_loading_actions(app, ui, album);
-            } else {
-                ui.add_space(40.0);
-            }
-            if !app.network_reachable
-                || error.contains("network error")
-                || error.contains("Network connection error")
-            {
-                widgets::empty_state(
-                    ui,
-                    &app.palette,
-                    Icon::WifiOff,
-                    &gettext(app.locale, "You're offline"),
-                    &gettext(
-                        app.locale,
-                        "Vaultify will reconnect automatically when your connection returns.",
-                    ),
-                );
-            } else {
-                widgets::error_row(ui, app, &error, Some(Page::Album(id.to_string())));
+                below(app, ui);
             }
         }
     }
@@ -3743,11 +3743,6 @@ fn playlist_loading_actions(
     );
 }
 
-fn album_loading_actions(app: &mut App, ui: &mut egui::Ui, album: &Album) {
-    let saved = app.is_saved(&album.uri).unwrap_or(false);
-    disabled_actions_row(app, ui, album_actions(app.locale, album, saved, None), None);
-}
-
 fn playlist_actions<'a>(
     locale: Locale,
     playlist: &'a Playlist,
@@ -3808,13 +3803,225 @@ pub(super) fn disabled_actions_row(
     ui.add_enabled_ui(false, |ui| actions_row(app, ui, actions, filter));
 }
 
-fn album_hero(
+/// How an album's page places its cover and words around its songs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AlbumLayout {
+    /// In a column of their own beside the songs, which stays in view while
+    /// the songs scroll.
+    Beside { cover: f32 },
+    /// A large cover with everything beside it, over the songs.
+    Tall { cover: f32 },
+    /// The header every collection has, for a small window.
+    Compact,
+}
+
+/// The gap between the album's column and its songs.
+const ALBUM_COLUMN_GAP: f32 = 40.0;
+/// The room the album's title, byline and buttons take under its cover.
+const ALBUM_WORDS_HEIGHT: f32 = 260.0;
+/// The corners of an album's large cover.
+const ALBUM_COVER_RADIUS: f32 = 14.0;
+
+impl AlbumLayout {
+    /// `width` is the page's, `height` what of it shows above the player.
+    fn new(width: f32, height: f32, upright: bool) -> Self {
+        if upright {
+            if width >= 640.0 {
+                return Self::Tall {
+                    cover: (width * 0.42).min(440.0).round(),
+                };
+            }
+        } else if width >= 900.0 {
+            let cover = (width * 0.25)
+                .clamp(240.0, 380.0)
+                .min(height - ALBUM_WORDS_HEIGHT)
+                .round();
+            if cover >= 180.0 {
+                return Self::Beside { cover };
+            }
+        }
+        Self::Compact
+    }
+
+    fn of(ui: &egui::Ui) -> Self {
+        Self::new(
+            ui.available_width(),
+            ui.clip_rect().height() - super::under_player(ui),
+            super::panels_below(ui.ctx()),
+        )
+    }
+
+    fn cover(self) -> f32 {
+        match self {
+            Self::Beside { cover } | Self::Tall { cover } => cover,
+            Self::Compact => HERO_ART,
+        }
+    }
+}
+
+/// An album's page: its cover and words, its buttons, and under or beside
+/// them its songs, which `songs` draws.
+#[allow(clippy::too_many_arguments)]
+fn album_page(
     app: &mut App,
     ui: &mut egui::Ui,
     album: &Album,
     tracks: &PagedList<crate::api::models::Track>,
     preview: Option<&Album>,
+    view: Option<Arc<[String]>>,
+    enabled: bool,
+    songs: impl FnOnce(&mut App, &mut egui::Ui),
 ) {
+    let layout = AlbumLayout::of(ui);
+    let hero = album_hero(app, album, tracks, preview, layout.cover());
+    let saved = app.is_saved(&album.uri).unwrap_or(false);
+    let actions = album_actions(app.locale, album, saved, view);
+    let buttons = |app: &mut App, ui: &mut egui::Ui| {
+        if enabled {
+            actions_row(app, ui, actions, None);
+        } else {
+            disabled_actions_row(app, ui, actions, None);
+        }
+    };
+    match layout {
+        AlbumLayout::Compact => {
+            self::hero(app, ui, hero);
+            buttons(app, ui);
+            songs(app, ui);
+        }
+        AlbumLayout::Tall { cover } => {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 32.0;
+                hero_cover(app, ui, &hero, cover, ALBUM_COVER_RADIUS);
+                let words = vec2(ui.available_width(), cover);
+                // The words end level with the cover's foot.
+                ui.allocate_ui_with_layout(words, Layout::bottom_up(Align::Min), |ui| {
+                    ui.set_width(words.x);
+                    let foot_id = ui.make_persistent_id("album-words-height");
+                    let height = ui
+                        .data(|data| data.get_temp::<f32>(foot_id))
+                        .unwrap_or(ALBUM_WORDS_HEIGHT);
+                    let area = Rect::from_min_max(
+                        pos2(ui.max_rect().left(), ui.max_rect().bottom() - height),
+                        ui.max_rect().max,
+                    );
+                    let mut block = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(area)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    block.spacing_mut().item_spacing.y = 8.0;
+                    hero_words(app, &mut block, &hero, 64.0);
+                    block.add_space(12.0);
+                    buttons(app, &mut block);
+                    let drawn = block.min_rect().height();
+                    if (drawn - height).abs() > 0.5 {
+                        ui.data_mut(|data| data.insert_temp(foot_id, drawn));
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+            ui.add_space(24.0);
+            songs(app, ui);
+        }
+        AlbumLayout::Beside { cover } => {
+            ui.add_space(12.0);
+            let page = ui.available_rect_before_wrap();
+            let heights_id = ui.make_persistent_id(("album-heights", &album.uri));
+            let (column_height, songs_height) = ui
+                .data(|data| data.get_temp::<(f32, f32)>(heights_id))
+                .unwrap_or_default();
+            // The column follows the page down until the songs end.
+            let shown = ui.clip_rect();
+            let room = shown.height() - super::under_player(ui) - 24.0;
+            let follow = if column_height <= room {
+                (shown.top() + 12.0 - page.top())
+                    .min(songs_height - column_height)
+                    .max(0.0)
+            } else {
+                0.0
+            };
+            let mut column = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("album-column")
+                    .max_rect(Rect::from_min_size(
+                        page.min + vec2(0.0, follow),
+                        vec2(cover, page.height().max(cover)),
+                    ))
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            hero_cover(app, &mut column, &hero, cover, ALBUM_COVER_RADIUS);
+            column.add_space(12.0);
+            column.spacing_mut().item_spacing.y = 6.0;
+            hero_words(app, &mut column, &hero, 40.0);
+            column.add_space(12.0);
+            buttons(app, &mut column);
+            let column_drawn = column.min_rect().height();
+
+            let mut list = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("album-songs")
+                    .max_rect(page.with_min_x(page.left() + cover + ALBUM_COLUMN_GAP))
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            songs(app, &mut list);
+            let songs_drawn = list.min_rect().height();
+            ui.data_mut(|data| data.insert_temp(heights_id, (column_drawn, songs_drawn)));
+            ui.advance_cursor_after_rect(Rect::from_min_size(
+                page.min,
+                vec2(page.width(), songs_drawn.max(column_drawn)),
+            ));
+        }
+    }
+}
+
+/// The other albums saved in the library, those by the same artists first.
+fn library_shelf(app: &mut App, ui: &mut egui::Ui, album: &Album) {
+    /// More would only slow the page down; the Albums page has them all.
+    const MOST: usize = 24;
+    let by_same = |other: &Album| {
+        other
+            .artists
+            .iter()
+            .any(|artist| artist.id.is_some() && album.artists.iter().any(|a| a.id == artist.id))
+    };
+    let (mut others, rest): (Vec<&Album>, Vec<&Album>) = app
+        .library
+        .albums
+        .items
+        .iter()
+        .map(|saved| &saved.album)
+        .filter(|other| other.id != album.id)
+        .partition(|other| by_same(other));
+    others.extend(rest);
+    let others: Vec<Album> = others.into_iter().take(MOST).cloned().collect();
+    if others.is_empty() {
+        return;
+    }
+    ui.add_space(24.0);
+    let palette = app.palette;
+    widgets::shelf(
+        ui,
+        &palette,
+        app.locale,
+        "album-library",
+        &gettext(app.locale, "More from your library"),
+        |ui| {
+            for other in &others {
+                super::search::album_card(app, ui, other);
+            }
+        },
+    );
+}
+
+fn album_hero<'a>(
+    app: &App,
+    album: &'a Album,
+    tracks: &PagedList<crate::api::models::Track>,
+    preview: Option<&'a Album>,
+    cover: f32,
+) -> Hero<'a> {
     let mut byline: Vec<(String, Option<Page>)> = album
         .artists
         .iter()
@@ -3849,7 +4056,10 @@ fn album_hero(
         &album.images,
         preview.map(|album| album.images.as_slice()),
         true,
-        HeroArt::of(app),
+        HeroArt {
+            hero: app.art_px(cover),
+            ..HeroArt::of(app)
+        },
     );
     let kind = if album
         .uri
@@ -3859,22 +4069,18 @@ fn album_hero(
     } else {
         app.album_kind_label(album)
     };
-    hero(
-        app,
-        ui,
-        Hero {
-            images,
-            album_uri: Some(&album.uri),
-            liked: false,
-            kind,
-            title: &album.name,
-            description: None,
-            byline,
-            byline_tooltip,
-            avatar: None,
-            round: false,
-        },
-    );
+    Hero {
+        images,
+        album_uri: Some(&album.uri),
+        liked: false,
+        kind,
+        title: &album.name,
+        description: None,
+        byline,
+        byline_tooltip,
+        avatar: None,
+        round: false,
+    }
 }
 
 pub(super) fn liked_row(saved: &crate::api::models::SavedTrack) -> TableItem {
@@ -4242,6 +4448,28 @@ mod tests {
 
     /// A playlist's header calls it what Spotify's own app does: Spotify's
     /// own lists are public whether saved or not.
+    /// A wide window puts the album beside its songs, an upright one over
+    /// them, and a small one keeps the header the other collections have.
+    #[test]
+    fn an_albums_layout_follows_the_window() {
+        assert_eq!(
+            AlbumLayout::new(1552.0, 720.0, false),
+            AlbumLayout::Beside { cover: 380.0 }
+        );
+        // A low window shrinks the cover, so the buttons stay above the player.
+        assert_eq!(
+            AlbumLayout::new(1552.0, 500.0, false),
+            AlbumLayout::Beside { cover: 240.0 }
+        );
+        assert_eq!(AlbumLayout::new(1552.0, 400.0, false), AlbumLayout::Compact);
+        assert_eq!(AlbumLayout::new(712.0, 720.0, false), AlbumLayout::Compact);
+        assert_eq!(
+            AlbumLayout::new(1032.0, 1600.0, true),
+            AlbumLayout::Tall { cover: 433.0 }
+        );
+        assert_eq!(AlbumLayout::new(600.0, 1600.0, true), AlbumLayout::Compact);
+    }
+
     #[test]
     fn a_playlist_is_called_what_spotify_calls_it() {
         let cases = [
@@ -4355,7 +4583,10 @@ mod tests {
                         events,
                         ..Default::default()
                     },
-                    |ui| album_hero(app, ui, &single, &tracks, None),
+                    |ui| {
+                        let words = album_hero(app, &single, &tracks, None, HERO_ART);
+                        hero(app, ui, words);
+                    },
                 );
                 output.textures_delta.clear();
                 let mut found = Vec::new();
@@ -4423,7 +4654,10 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| album_hero(&mut app, ui, &album, &tracks, None),
+                |ui| {
+                    let words = album_hero(&app, &album, &tracks, None, HERO_ART);
+                    hero(&mut app, ui, words);
+                },
             );
             let title = output
                 .shapes

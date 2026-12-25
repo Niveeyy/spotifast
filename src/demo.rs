@@ -7637,7 +7637,7 @@ mod tests {
                     events: vec![egui::Event::PointerMoved(pos)],
                     ..Default::default()
                 },
-                |ui| crate::ui::player_bar::show(app, ui),
+                |ui| crate::ui::player_bar::show(app, ui.ctx()),
             );
             output.textures_delta.clear();
             menu_text(&output)
@@ -8667,16 +8667,11 @@ mod tests {
             });
             search_frame(&ctx, &mut app, vec![]);
             let text = search_frame(&ctx, &mut app, vec![]);
-            let songs_left = text
-                .iter()
-                .filter(|(text, _)| text == "Songs")
-                .max_by(|(_, left), (_, right)| left.left().total_cmp(&right.left()))
-                .expect("songs heading")
-                .1
-                .left();
             let artist = text
                 .iter()
-                .find(|(text, rect)| text == "Ween" && rect.left() < songs_left)
+                .filter(|(text, _)| text == "Ween")
+                // The song's own row follows under the card.
+                .min_by(|(_, one), (_, other)| one.top().total_cmp(&other.top()))
                 .expect("top result artist name");
             app.actions.clear();
             search_frame(
@@ -14969,6 +14964,51 @@ mod tests {
             ctx.layer_id_at(egui::pos2(10.0, 760.0))
                 .map(|layer| layer.id),
             Some(egui::Id::unique("floating-player"))
+        );
+        app.backend.shutdown();
+    }
+
+    /// The album's cover and Play stay in view beside its songs while they
+    /// scroll, and stop with the last of them.
+    #[test]
+    fn an_albums_column_follows_its_songs() {
+        use egui::accesskit::Role;
+        let (ctx, mut app) = accessible_app("album-column");
+        app.settings.sidebar_visible = false;
+        app.open(Page::Album("alb0".into()));
+        for _ in 0..3 {
+            frame_events(&ctx, &mut app, vec![]);
+        }
+        let cover = |tree: &egui::accesskit::TreeUpdate| {
+            tree.nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == Role::Button && node.label() == Some("Enlarge cover")
+                })
+                .and_then(|(_, node)| node.bounds())
+                .expect("the album's cover")
+        };
+        let before = cover(&accessible_frame(&ctx, &mut app, vec![]));
+        assert!(before.x1 < 500.0, "beside the songs: {before:?}");
+        let page_down = egui::Event::Key {
+            key: egui::Key::PageDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_events(&ctx, &mut app, vec![page_down]);
+        for _ in 0..60 {
+            frame_events(&ctx, &mut app, vec![]);
+        }
+        let after = cover(&accessible_frame(&ctx, &mut app, vec![]));
+        assert!(
+            app.page_scroll.as_ref().is_some_and(|(_, y)| *y > 50.0),
+            "the page scrolled"
+        );
+        assert!(
+            after.y0 > 0.0 && (after.y0 - before.y0).abs() < 20.0,
+            "{before:?} to {after:?}"
         );
         app.backend.shutdown();
     }

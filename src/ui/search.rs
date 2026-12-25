@@ -147,11 +147,11 @@ fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
                 || results.tracks.as_ref().is_none_or(|t| t.items.is_empty())
         });
     let top_art = app.art_px(TOP_RESULT_ART);
-    let wide = ui.available_width() > 720.0;
+    let wide = ui.available_width() > 720.0 && !super::panels_below(ui.ctx());
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 24.0;
+        ui.spacing_mut().item_spacing.x = 32.0;
         let top_width = if wide {
-            (ui.available_width() * 0.36).clamp(240.0, 380.0)
+            (ui.available_width() * 0.27).clamp(250.0, 380.0)
         } else {
             ui.available_width()
         };
@@ -274,17 +274,21 @@ fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
         if wide {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                songs(app, ui, results, 4);
+                songs(app, ui, results, 5);
+                ui.add_space(8.0);
+                shelf_albums(app, ui, results);
             });
         }
     });
     if !wide {
         ui.add_space(12.0);
-        songs(app, ui, results, 4);
+        songs(app, ui, results, 5);
     }
     ui.add_space(8.0);
     shelf_artists(app, ui, results);
-    shelf_albums(app, ui, results);
+    if !wide {
+        shelf_albums(app, ui, results);
+    }
     shelf_playlists(app, ui, results);
     shelf_shows(app, ui, results);
     if results
@@ -303,8 +307,18 @@ enum TopResultSubtitle<'a> {
     SongArtists(&'a [ArtistRef]),
 }
 
-/// The top result's cover size.
-const TOP_RESULT_ART: f32 = 96.0;
+/// The largest the top result's cover gets.
+const TOP_RESULT_ART: f32 = 336.0;
+/// The room around what the top result shows.
+const TOP_RESULT_PADDING: f32 = 20.0;
+/// The top result's Play button.
+const PLAY_DISC: f32 = 48.0;
+/// The top result's cover where its words stand beside it.
+const TOP_RESULT_SIDE_ART: f32 = 168.0;
+/// The room its words and Play take under its cover.
+const TOP_RESULT_WORDS: f32 = 84.0;
+/// The widest card that still puts its words under the cover.
+const TOP_RESULT_COLUMN: f32 = 400.0;
 
 #[allow(clippy::too_many_arguments)]
 fn top_result(
@@ -320,33 +334,52 @@ fn top_result(
 ) {
     let palette = app.palette;
     let mut subtitle_clicked = false;
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 232.0), Sense::click());
+    let width = ui.available_width();
+    // A narrow column holds a cover as wide as itself over the words; a card
+    // across the page has them side by side.
+    let column = width <= TOP_RESULT_COLUMN;
+    let art = if column {
+        width - 2.0 * TOP_RESULT_PADDING
+    } else {
+        TOP_RESULT_SIDE_ART
+    };
+    let height = 2.0 * TOP_RESULT_PADDING + art + if column { TOP_RESULT_WORDS } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
-        let fill = if hovered {
-            palette.surface_hover
-        } else {
-            palette.surface
-        };
+        let corner = CornerRadius::same(widgets::SECTION_RADIUS);
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
+            .rect_filled(rect, corner, palette.section_fill());
+        if hovered {
+            let tile = palette.section_tile(app.settings.accent_from_art, false);
+            ui.painter().rect_filled(rect, corner, tile);
+        }
         let image_rect =
-            Rect::from_min_size(rect.min + vec2(20.0, 20.0), Vec2::splat(TOP_RESULT_ART));
-        widgets::paint_shadow(ui, &palette, image_rect, if round { 48.0 } else { 6.0 });
+            Rect::from_min_size(rect.min + Vec2::splat(TOP_RESULT_PADDING), Vec2::splat(art));
+        let radius = if round { art / 2.0 } else { 12.0 };
+        widgets::paint_shadow(ui, &palette, image_rect, radius);
         widgets::paint_cover(
             ui,
             &palette,
             image,
             image_rect,
-            if round { 48.0 } else { 6.0 },
+            radius,
             if round { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
-        let text_clip = Rect::from_min_max(
-            pos2(rect.left() + 20.0, image_rect.bottom() + 12.0),
-            pos2(rect.right() - 20.0, rect.bottom()),
-        );
+        // Play's disc keeps the end of the words' rows to itself.
+        let words_right = rect.right() - TOP_RESULT_PADDING - PLAY_DISC - 12.0;
+        let text_clip = if column {
+            Rect::from_min_max(
+                pos2(image_rect.left(), image_rect.bottom() + 14.0),
+                pos2(words_right, rect.bottom()),
+            )
+        } else {
+            Rect::from_min_max(
+                pos2(image_rect.right() + 24.0, image_rect.center().y - 32.0),
+                pos2(words_right, rect.bottom()),
+            )
+        };
         let painter = ui.painter().with_clip_rect(text_clip);
         crate::bidi::paint_line(
             &painter,
@@ -397,10 +430,20 @@ fn top_result(
                 );
             }
         }
-        if hovered && let Some(uri) = &play_uri {
+        if let Some(uri) = &play_uri {
+            let song = uri.starts_with("spotify:track:");
+            let here = if song {
+                app.now_playing().is_some_and(|now| now.uri == *uri)
+            } else {
+                app.playing_context_uri().as_deref() == Some(uri.as_str())
+            };
+            let playing = here && app.believed_playing();
             let button = Rect::from_center_size(
-                pos2(rect.right() - 44.0, rect.bottom() - 44.0),
-                Vec2::splat(48.0),
+                pos2(
+                    rect.right() - TOP_RESULT_PADDING - PLAY_DISC / 2.0,
+                    text_clip.top() + 32.0,
+                ),
+                Vec2::splat(PLAY_DISC),
             );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -409,16 +452,26 @@ fn top_result(
             );
             if theme::circle_button(
                 &mut child,
-                Icon::PlayFilled,
-                48.0,
+                if playing {
+                    Icon::PauseFilled
+                } else {
+                    Icon::PlayFilled
+                },
+                PLAY_DISC,
                 palette.accent,
                 palette.accent_hover,
                 palette.on_accent,
-                &gettext(app.locale, "Play"),
+                &if playing {
+                    gettext(app.locale, "Pause")
+                } else {
+                    gettext(app.locale, "Play")
+                },
             )
             .clicked()
             {
-                if uri.starts_with("spotify:track:") {
+                if here {
+                    app.actions.push(Action::TogglePlay);
+                } else if song {
                     app.actions.push(Action::PlayUris {
                         uris: vec![uri.clone()],
                         index: 0,
@@ -550,7 +603,7 @@ fn artists_grid(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
     });
 }
 
-fn album_card(app: &mut App, ui: &mut egui::Ui, album: &crate::api::models::Album) {
+pub(super) fn album_card(app: &mut App, ui: &mut egui::Ui, album: &crate::api::models::Album) {
     let subtitle = format!(
         "{} • {}",
         album.year().unwrap_or(""),
