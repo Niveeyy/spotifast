@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::{artist, image, page, play_here};
 use crate::api::models::{Album, ArtistRef, PlayableItem, Track};
-use crate::app::{App, local_file_key};
+use crate::app::{App, LocalFiles, local_file_key};
 use crate::local_player::{LocalLibraryIndex, LocalTrackMeta, format_local_uri};
 use crate::model::{ArtistPage, DiscographyFilter, Loadable, Page, PagedList};
 
@@ -161,7 +161,8 @@ pub(super) fn show(app: &mut App, surface: &str) {
         .iter()
         .map(|file| (file.uri_key.clone(), file.path.clone()))
         .collect();
-    app.local_files = Some((FOLDER.into(), Arc::new(paths)));
+    let found = LocalFiles::with_extra(Default::default(), paths);
+    app.local_files = Some((FOLDER.into(), Arc::new(found)));
     app.local_index = Arc::new(LocalLibraryIndex::build(files.clone()));
     app.local_artist_ids
         .insert(ARTIST.to_lowercase(), Some(ARTIST_ID.into()));
