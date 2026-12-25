@@ -22247,11 +22247,7 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 }],
             );
-            assert_eq!(
-                app.autoscroll.active(),
-                on,
-                "{role:?} {label:?}"
-            );
+            assert_eq!(app.autoscroll.active(), on, "{role:?} {label:?}");
             app.backend.shutdown();
         }
     }

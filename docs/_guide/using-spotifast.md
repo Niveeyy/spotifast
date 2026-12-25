@@ -229,6 +229,14 @@ default order, where the rows on screen match the order saved on Spotify.
 Right-clicking the playing song in the player bar offers the same removal
 while it plays from a playlist you can edit.
 
+## Album pages
+
+A wide window shows the album's cover, title and buttons beside its songs,
+and they stay in view while the songs scroll. An upright window shows a large
+cover with the title and buttons next to it, over the songs, and a small window
+keeps a compact header. Other albums you have saved follow under the songs,
+those by the same artist first.
+
 ## Viewing cover artwork
 
 Click the cover at the top of a playlist, album, artist, or podcast page to
@@ -283,6 +291,9 @@ Pointing at a row's cover art also shows a play button, but only when the
 sidebar is not in compact mode.
 
 ## Playing a song from search
+
+The best match for a search has its own card with a large cover and a Play
+button. In a wide window the matching songs and albums stand beside it.
 
 A song picked from the search results plays on its own, and, with Autoplay on,
 Spotify continues with songs it suggests after it, as in the Spotify apps. The other results are
