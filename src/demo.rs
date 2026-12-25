@@ -893,6 +893,30 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
     }
 }
 
+/// Invented credits for the playing song.
+#[cfg(feature = "demo")]
+fn demo_credits(app: &App) -> crate::session_reads::Credits {
+    use crate::session_reads::{Credit, Credits};
+    let group = |role: &str, people: Vec<ArtistRef>| Credit {
+        role: role.into(),
+        people,
+    };
+    let named = |name: &str| ArtistRef {
+        id: None,
+        name: name.into(),
+        uri: None,
+    };
+    let artists = app.now_playing().map(|now| now.artists).unwrap_or_default();
+    Credits {
+        groups: vec![
+            group("Performers", artists),
+            group("Writers", vec![named("Mira Holt"), named("Jonas Reed")]),
+            group("Producers", vec![named("Ada Lindqvist")]),
+        ],
+        sources: vec!["Night Harbor Records".into()],
+    }
+}
+
 /// Invented friends for `--demo-show friends`: one listening now, long
 /// titles in two scripts, and each kind of place a song plays from.
 #[cfg(feature = "demo")]
@@ -1391,6 +1415,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "friends" => {
                 app.show_friends_panel = true;
                 app.friends = Loadable::Loaded(demo_friends());
+            }
+            "now-panel" => {
+                app.show_now_panel = true;
+                app.lyrics_uri = app.now_playing().map(|now| now.uri);
+                app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                app.credits_uri = app.lyrics_uri.clone();
+                app.credits = Loadable::Loaded(demo_credits(app));
             }
             "playing-next" => {
                 app.show_queue_panel = true;
@@ -5658,7 +5689,8 @@ mod tests {
         }
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         let control = accessible_node(&tree, "Show the mini player in taskbar", Role::CheckBox);
-        accessible_frame(
+        let pass = ctx.cumulative_pass_nr();
+        let tree = accessible_frame(
             &ctx,
             &mut app,
             vec![accessible_action(
@@ -5667,7 +5699,15 @@ mod tests {
                 None,
             )],
         );
-        assert!(!app.settings.winamp_show_taskbar);
+        // This has failed now and then on Windows runners only, so a
+        // failure says what the click met.
+        assert!(
+            !app.settings.winamp_show_taskbar,
+            "page {:?}, control still there: {}, passes: {}",
+            app.page(),
+            tree.nodes.iter().any(|(id, _)| *id == control),
+            ctx.cumulative_pass_nr() - pass,
+        );
         assert!(!app.settings.winamp_window && !app.switch_intent);
         let path = app.dirs.config.join("winamp-taskbar-choice.json");
         app.settings.save(&path);

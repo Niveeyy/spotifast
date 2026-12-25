@@ -1456,6 +1456,85 @@ fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     }
 }
 
+/// Who made a song, as Spotify's own clients list it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Credits {
+    pub groups: Vec<Credit>,
+    /// Who supplied the credits, usually record companies.
+    pub sources: Vec<String>,
+}
+
+/// The people under one heading of a song's credits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Credit {
+    /// Spotify's own heading, in English, such as "Writers".
+    pub role: String,
+    pub people: Vec<ArtistRef>,
+}
+
+/// A song's credits, from the view Spotify's own clients read. The Web API
+/// has none.
+pub async fn credits(session: &Session, id: &str) -> anyhow::Result<Credits> {
+    // Only a well-formed id goes into the address.
+    let id = SpotifyId::from_base62(id)?.to_base62();
+    let bytes = session
+        .spclient()
+        .request_as_json(
+            &reqwest::Method::GET,
+            &format!("/track-credits-view/v0/experimental/{id}/credits"),
+            None,
+            None,
+        )
+        .await?;
+    Ok(credits_from_json(&serde_json::from_slice(&bytes)?))
+}
+
+fn credits_from_json(json: &serde_json::Value) -> Credits {
+    let list = |value: &serde_json::Value, key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let text = |value: &serde_json::Value, key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    let groups = list(json, "roleCredits")
+        .iter()
+        .filter_map(|group| {
+            let role = text(group, "roleTitle")?;
+            let people: Vec<_> = list(group, "artists")
+                .iter()
+                .filter_map(|person| {
+                    // Someone without an artist page has no artist address.
+                    let uri = text(person, "uri").filter(|uri| uri.starts_with("spotify:artist:"));
+                    Some(ArtistRef {
+                        id: uri
+                            .as_deref()
+                            .and_then(crate::util::uri_id)
+                            .map(str::to_string),
+                        name: text(person, "name")?,
+                        uri,
+                    })
+                })
+                .collect();
+            (!people.is_empty()).then_some(Credit { role, people })
+        })
+        .collect();
+    let sources = list(json, "sourceNames")
+        .iter()
+        .filter_map(|name| name.as_str())
+        .map(str::to_string)
+        .collect();
+    Credits { groups, sources }
+}
+
 /// What one friend is listening to, or last played, with names to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FriendActivity {
@@ -2628,6 +2707,36 @@ mod tests {
     /// Pathfinder's counts arrive as strings of digits; rows without a
     /// track URI or a count are left out, and every row counts toward the
     /// page's length.
+    #[test]
+    fn credits_keep_their_headings_people_and_sources() {
+        let credits = credits_from_json(&serde_json::json!({
+            "trackTitle": "Song",
+            "roleCredits": [
+                {"roleTitle": "Performers", "artists": [
+                    {"uri": "spotify:artist:abc", "name": "Band", "subroles": ["main artist"]},
+                ]},
+                {"roleTitle": "Writers", "artists": [
+                    {"uri": "spotify:credits:x", "name": "Mira Holt"},
+                    {"uri": "spotify:artist:def", "name": " "},
+                ]},
+                {"roleTitle": "Producers", "artists": []},
+            ],
+            "sourceNames": ["A Label"],
+        }));
+        assert_eq!(credits.sources, ["A Label"]);
+        assert_eq!(credits.groups.len(), 2, "an empty heading is left out");
+        assert_eq!(credits.groups[0].people[0].id.as_deref(), Some("abc"));
+        let writers = &credits.groups[1];
+        assert_eq!(writers.role, "Writers");
+        assert_eq!(writers.people.len(), 1);
+        assert_eq!(writers.people[0].name, "Mira Holt");
+        assert!(writers.people[0].id.is_none() && writers.people[0].uri.is_none());
+        assert_eq!(
+            credits_from_json(&serde_json::json!({})),
+            Credits::default()
+        );
+    }
+
     #[test]
     fn play_counts_read_pathfinder_rows() {
         let list = serde_json::json!({"items": [

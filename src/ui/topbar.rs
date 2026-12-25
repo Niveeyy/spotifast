@@ -322,7 +322,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let beside = super::panel_beside(app, ui.ctx());
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
-        beside && (app.show_queue_panel || app.show_friends_panel),
+        beside && (app.show_queue_panel || app.show_friends_panel || app.show_now_panel),
         beside && app.show_lyrics_panel,
         width,
     );

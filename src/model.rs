@@ -1594,6 +1594,9 @@ pub enum Action {
     ToggleLyricsPanel,
     /// Show or hide what friends are listening to, in the right panel.
     ToggleFriendsPanel,
+    /// Show or hide the playing song's cover, words and credits, in the
+    /// right panel.
+    ToggleNowPanel,
     SetLyricsFullscreen(bool),
     LyricsLineShown(LyricsPosition),
     FollowLyrics,
