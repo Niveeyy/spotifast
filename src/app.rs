@@ -21837,6 +21837,7 @@ mod tests {
                 app.settings.sidebar_visible = true;
                 app.network_reachable = reachable;
                 app.search.query = "Bonobo".into();
+                app.settings.sidebar_visible = true;
                 app.show_queue_panel = true;
                 app.update = update.then(|| crate::updates::Release {
                     version: "9.9.9".into(),

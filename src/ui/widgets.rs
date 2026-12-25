@@ -101,7 +101,7 @@ pub(super) fn paint_cover_with_thumbnail(
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let corner = CornerRadius::same(radius.min(127.0) as u8);
+    let corner = CornerRadius::same(radius.min(255.0) as u8);
     let at = |url| CoverAt { url, rect, corner };
     // A copy at this size, or while it is made, the nearest copy of the
     // same artwork already on the GPU.
@@ -2667,6 +2667,9 @@ pub(crate) fn album_cell(
         && let Some(album) = &track.album
         && !album.id.is_empty()
     {
+        // The link drags with the primary button; a middle press on it
+        // still scrolls the list.
+        crate::autoscroll::row(ui, &response);
         set_album_drag(
             ui.ctx(),
             &response,
