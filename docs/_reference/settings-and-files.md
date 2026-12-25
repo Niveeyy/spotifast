@@ -531,6 +531,10 @@ lyrics, with words or without, at the window's own size.
 demo mode never reads or changes the real login entry.
 `rtl` gives the first songs of `playlist:pl1` invented Hebrew and Arabic
 titles, some mixed with English, numbers, and brackets.
+`local-playlist`, `local-album` and `local-artist` fill the demo with an
+invented local files folder and open a playlist, an album and an artist page
+that show its songs. The README's pictures are made from them by
+`.github/scripts/readme-screenshots.py`.
 `collection-loading` keeps known collection metadata and placeholder artwork
 visible while replacing the page content, with unfinished controls disabled.
 `home-loading` shows Home while its shelves are still loading.

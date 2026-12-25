@@ -19,6 +19,9 @@ use crate::app::{App, RemoteSnapshot};
 use crate::backend::AuthStatus;
 use crate::model::*;
 
+#[cfg(feature = "demo")]
+mod local_library;
+
 fn image(seed: u32) -> Vec<Image> {
     vec![
         Image {
@@ -1579,6 +1582,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 );
                 app.local_files = Some(("/home/you/Music".into(), std::sync::Arc::new(uris)));
             }
+            "local-playlist" | "local-album" | "local-artist" => local_library::show(app, surface),
             "rtl" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1") {
                     for (item, &(title, artist, album)) in
@@ -8442,6 +8446,38 @@ mod tests {
             app.frame_ui(ui);
         });
         output.textures_delta.clear();
+    }
+
+    /// The README's pictures: local songs in a playlist, on their album and
+    /// on their artist's page, with one of them playing.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn a_demo_local_library_shows_in_the_playlist_album_and_artist_page() {
+        let (_, mut app) = accessible_app("local-library");
+        app.backend.set_offline(true);
+
+        apply_flags(&mut app, None, Some("local-artist"));
+        let Page::Artist(id) = app.page().clone() else {
+            panic!("the artist page opens");
+        };
+        let Loadable::Loaded(artist) = &app.artist_pages[&id].artist else {
+            panic!("the artist is loaded");
+        };
+        assert_eq!(app.local_albums_for_artist(&artist.name).len(), 4);
+        assert_eq!(app.local_singles_for_artist(&artist.name).len(), 2);
+        let rows = &app.playlist_pages["pl1"].items.items;
+        assert_eq!(rows.iter().filter(|row| row.is_local).count(), 3);
+        let playing = app.now_playing().unwrap();
+        assert!(playing.playing && playing.uri.starts_with("spotify:local:"));
+
+        apply_flags(&mut app, None, Some("local-album"));
+        let Page::Album(id) = app.page().clone() else {
+            panic!("the album opens");
+        };
+        assert_eq!(app.album_pages[&id].tracks.items.len(), 8);
+
+        apply_flags(&mut app, None, Some("local-playlist"));
+        assert_eq!(app.page(), &Page::Playlist("pl1".into()));
     }
 
     /// The rolled-up player keeps the real analyser, its repaint cadence,
