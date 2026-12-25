@@ -107,6 +107,7 @@ As of 25 December 2026.
 
 - **New logo:** a V made of music bars replaces the original app’s green play icon ([#8](https://github.com/Niveeyy/spotifast/pull/8)).
 - **Shuffle:** remembered separately for each playlist and album ([#9](https://github.com/Niveeyy/spotifast/pull/9)).
+- **Updates on Windows:** a copy that can’t update itself, such as one you built yourself, now offers to install the new version from inside the app instead of only linking to GitHub ([#16](https://github.com/Niveeyy/spotifast/pull/16)).
 - **Links:** help and download links in the app lead to this fork instead of the original app ([#4](https://github.com/Niveeyy/spotifast/pull/4)).
 - **Translations:** the fork credit is available in every language the app supports ([#3](https://github.com/Niveeyy/spotifast/pull/3)).
 - **Safer releases:** a release only goes out once all its checks pass and the Linux app has been started successfully ([#1](https://github.com/Niveeyy/spotifast/pull/1)).
