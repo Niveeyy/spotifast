@@ -2683,8 +2683,13 @@ impl App {
     }
 
     /// Windows process capture can observe audio without processing its output.
+    /// Local files play here even with Soloist on, so they move the visualizers
+    /// without its route, and the controls must not wait for one.
     pub fn visualizers_available(&self) -> bool {
-        !self.settings.soloist_enabled || self.soloist_audio
+        !self.settings.soloist_enabled
+            || self.soloist_audio
+            || self.hybrid_local.active
+            || self.settings.local_files_folder().is_some()
     }
 
     pub fn visualizer_sounding(&self, now: Option<&NowPlaying>) -> bool {
