@@ -114,6 +114,34 @@ pub fn is_relative_date(iso: &str, now: jiff::Timestamp) -> bool {
     (0..RELATIVE_DATE_LIMIT_SECONDS).contains(&seconds)
 }
 
+/// How long until [`format_relative_date`] will produce a different label for
+/// `iso`, or `None` when the date is outside the relative window.
+///
+/// Using the next bucket boundary avoids repainting every second for labels
+/// like "5 minutes ago" or "3 days ago" when the window is otherwise idle.
+pub fn relative_date_refresh_after(iso: &str, now: jiff::Timestamp) -> Option<std::time::Duration> {
+    let added = iso.parse::<jiff::Timestamp>().ok()?;
+    let elapsed = added.duration_until(now);
+    let seconds = elapsed.as_secs_f64().floor() as i64;
+    if !(0..RELATIVE_DATE_LIMIT_SECONDS).contains(&seconds) {
+        return None;
+    }
+    let next_secs = if seconds < 60 {
+        seconds + 1
+    } else if seconds < 60 * 60 {
+        (seconds / 60 + 1) * 60
+    } else if seconds < 24 * 60 * 60 {
+        (seconds / (60 * 60) + 1) * (60 * 60)
+    } else if seconds < 7 * 24 * 60 * 60 {
+        (seconds / (24 * 60 * 60) + 1) * (24 * 60 * 60)
+    } else {
+        ((seconds / (7 * 24 * 60 * 60) + 1) * (7 * 24 * 60 * 60)).min(RELATIVE_DATE_LIMIT_SECONDS)
+    };
+    let remaining = jiff::SignedDuration::from_secs(next_secs) - elapsed;
+    let wait = std::time::Duration::try_from(remaining).unwrap_or(std::time::Duration::ZERO);
+    Some(wait.max(std::time::Duration::from_millis(100)))
+}
+
 /// `5 minutes ago` for recent ISO-8601 timestamps, otherwise the usual date.
 ///
 /// Dates are shown relatively for their first 30 days, matching the playlist
@@ -209,30 +237,22 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/{kind}/{id}"))
 }
 
-/// The menu-bar shape for macOS: the circle with the play triangle punched
+/// The menu-bar shape for macOS: the rounded square with the bars punched
 /// out. macOS template images use only the alpha channel and paint the
 /// shape themselves, black in a light menu bar and white in a dark one.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
-    let mut rgba = mark_rgba(size, false);
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        // The triangle is the dark colour; make it a hole instead.
-        if pixel[1] < 128 {
-            pixel[3] = 0;
-        }
-        pixel[0] = 0;
-        pixel[1] = 0;
-        pixel[2] = 0;
-    }
-    rgba
+    draw_mark(size, |_, _, glyph| ([0.0; 3], 1.0 - glyph))
 }
 
 /// The mark rasterised to pixels: the window icon, the trays and the logo
 /// drawn in the app (`theme::logo`) all use this one picture.
 ///
-/// It is the polished disc of `packaging/icons` at every size: a darker rim
-/// around a lit face.
+/// It is the drawing of `packaging/icons` at every size: a V of five music
+/// bars on a gradient from magenta to black, with some pink and blue.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
-    mark_rgba(size, true)
+    draw_mark(size, |u, v, glyph| {
+        (mix(mark_background(u, v), mark_bar(v), glyph), 1.0)
+    })
 }
 
 /// Mixes two colours, `t` of the way from `a` to `b`.
@@ -245,31 +265,54 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
-/// How far `p` is from the triangle `a`, `b`, `c`: zero inside it.
-fn triangle_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    let edge = |a: (f32, f32), b: (f32, f32)| {
-        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
-        let (px, py) = (p.0 - a.0, p.1 - a.1);
-        let along = ((px * ex + py * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
-        let (dx, dy) = (px - ex * along, py - ey * along);
-        ((dx * dx + dy * dy).sqrt(), ex * py - ey * px)
-    };
-    let (d1, s1) = edge(a, b);
-    let (d2, s2) = edge(b, c);
-    let (d3, s3) = edge(c, a);
-    let inside = (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0);
-    if inside { 0.0 } else { d1.min(d2).min(d3) }
+/// The mark's five bars on its 128-unit square: left edge, top and height.
+/// Each is 14 wide with round ends, and together they step down to a V.
+const MARK_BARS: [(f32, f32, f32); 5] = [
+    (21.0, 27.0, 34.0),
+    (39.0, 43.0, 39.0),
+    (57.0, 62.0, 41.0),
+    (75.0, 43.0, 39.0),
+    (93.0, 27.0, 34.0),
+];
+
+/// The background gradient at a point of the mark's square: `bg`, `pk` and
+/// `bl` in `packaging/icons/spotifast.svg`, painted in that order.
+fn mark_background(u: f32, v: f32) -> [f32; 3] {
+    const STOPS: [(f32, [f32; 3]); 4] = [
+        (0.0, [240.0, 20.0, 154.0]),
+        (0.42, [141.0, 10.0, 114.0]),
+        (0.78, [34.0, 5.0, 31.0]),
+        (1.0, [8.0, 4.0, 10.0]),
+    ];
+    // Along the diagonal from (16, 4) to (108, 124).
+    let along = ((u - 16.0) * 92.0 + (v - 4.0) * 120.0) / (92.0 * 92.0 + 120.0 * 120.0);
+    let mut colour = STOPS[0].1;
+    for pair in STOPS.windows(2) {
+        let ((from, a), (to, b)) = (pair[0], pair[1]);
+        if along >= from {
+            colour = mix(a, b, (along - from) / (to - from));
+        }
+    }
+    let reach = |x: f32, y: f32, radius: f32| (u - x).hypot(v - y).min(radius) / radius;
+    let pink = reach(24.0, 10.0, 62.0);
+    let tint = mix([255.0, 143.0, 208.0], [255.0, 92.0, 184.0], pink);
+    colour = mix(colour, tint, 0.85 * (1.0 - pink));
+    let blue = reach(124.0, 66.0, 56.0);
+    let tint = mix([59.0, 98.0, 255.0], [59.0, 59.0, 255.0], blue);
+    mix(colour, tint, 0.55 * (1.0 - blue))
 }
 
-/// The mark on a 128-unit square, as `packaging/icons/spotifast.svg` draws
-/// it: a disc of radius 62 and a play triangle with corners rounded by 5,
-/// set a little left of its box so it looks centred. `polished` adds the
-/// darker rim, the lit face and the bright edge between them.
-fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
-    const GREEN: [f32; 3] = [30.0, 215.0, 96.0];
-    const INK: [f32; 3] = [11.0, 14.0, 12.0];
+/// The bars' colour at a height: white, turning light pink further down.
+fn mark_bar(v: f32) -> [f32; 3] {
+    mix([255.0; 3], [255.0, 196.0, 230.0], (v - 24.0) / 84.0)
+}
+
+/// Rasterises the mark's shape on its 128-unit square: a square of 124 with
+/// corners rounded by 30, and [`MARK_BARS`]. `paint` gives the colour and
+/// opacity at a point, from how far (0 to 1) a bar covers the pixel there.
+fn draw_mark(size: usize, paint: impl Fn(f32, f32, f32) -> ([f32; 3], f32)) -> Vec<u8> {
     let mut rgba = vec![0u8; size * size * 4];
-    // The disc keeps two pixels of margin, so its edge is never clipped.
+    // The square keeps two pixels of margin, so its edge is never clipped.
     let unit = (size as f32 / 2.0 - 2.0) / 62.0;
     let origin = size as f32 / 2.0 - 64.0 * unit;
     for y in 0..size {
@@ -277,42 +320,26 @@ fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
             // The pixel's centre in the mark's own units.
             let u = (x as f32 + 0.5 - origin) / unit;
             let v = (y as f32 + 0.5 - origin) / unit;
-            let distance = ((u - 64.0).powi(2) + (v - 64.0).powi(2)).sqrt();
-            let coverage = ((62.0 - distance) * unit + 0.5).clamp(0.0, 1.0);
+            let (dx, dy) = ((u - 64.0).abs() - 32.0, (v - 64.0).abs() - 32.0);
+            let edge = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - 30.0;
+            let coverage = (0.5 - edge * unit).clamp(0.0, 1.0);
             if coverage <= 0.0 {
                 continue;
             }
-            let mut colour = if polished {
-                let rim = mix([24.0, 192.0, 85.0], [12.0, 138.0, 58.0], (v - 2.0) / 124.0);
-                let lit = (v - 8.0) / 112.0;
-                let face = if lit < 0.55 {
-                    mix([92.0, 240.0, 149.0], GREEN, lit / 0.55)
-                } else {
-                    mix(GREEN, [21.0, 182.0, 80.0], (lit - 0.55) / 0.45)
-                };
-                let on_face = ((54.4 - distance) * unit + 0.5).clamp(0.0, 1.0);
-                let mut colour = mix(rim, face, on_face);
-                // The bright edge where the face meets the rim: light at
-                // the top, shaded at the bottom.
-                let edge = (1.0 - (distance - 55.0).abs() / 0.9).clamp(0.0, 1.0);
-                let (tone, strength) = if lit < 0.5 {
-                    ([217.0, 255.0, 232.0], 1.0 - 1.3 * lit)
-                } else {
-                    ([10.0, 110.0, 46.0], 0.35 + 1.1 * (lit - 0.5))
-                };
-                colour = mix(colour, tone, edge * strength.clamp(0.0, 1.0));
-                colour
-            } else {
-                GREEN
-            };
-            let triangle = triangle_distance((u, v), (49.2, 43.5), (49.2, 84.5), (86.1, 64.0));
-            let glyph = ((5.0 - triangle) * unit + 0.5).clamp(0.0, 1.0);
-            colour = mix(colour, INK, glyph);
+            let glyph = MARK_BARS
+                .iter()
+                .map(|&(left, top, height)| {
+                    let nearest = v.clamp(top + 7.0, top + height - 7.0);
+                    let distance = (u - left - 7.0).hypot(v - nearest);
+                    ((7.0 - distance) * unit + 0.5).clamp(0.0, 1.0)
+                })
+                .fold(0.0, f32::max);
+            let (colour, opacity) = paint(u, v, glyph);
             let index = (y * size + x) * 4;
             rgba[index] = colour[0].round() as u8;
             rgba[index + 1] = colour[1].round() as u8;
             rgba[index + 2] = colour[2].round() as u8;
-            rgba[index + 3] = (coverage * 255.0) as u8;
+            rgba[index + 3] = (coverage * opacity * 255.0).round() as u8;
         }
     }
     rgba
@@ -327,7 +354,7 @@ pub fn greeting(locale: Locale) -> Cow<'static, str> {
 }
 
 fn local_hour() -> u8 {
-    jiff::Zoned::now().hour() as u8
+    jiff::ZonedDateTime::now().hour() as u8
 }
 
 /// Strips the HTML Spotify embeds in playlist descriptions.
@@ -452,38 +479,43 @@ mod tests {
         ]
     }
 
-    /// The icon wears the polished disc at every size, and the tray
-    /// template keeps its punched-out triangle.
+    /// The icon is the V of bars on its gradient at every size, and the
+    /// tray template has the same bars punched out.
     #[test]
-    fn the_icon_is_polished_at_every_size() {
-        // #given the icon at a dock size and at a tray size
-        let (large, small) = (app_icon_rgba(128), app_icon_rgba(32));
+    fn the_icon_is_a_v_of_bars_at_every_size() {
+        for size in [32, 44, 128] {
+            let icon = app_icon_rgba(size);
+            let template = tray_template_rgba(size);
+            let unit = (size as f32 / 2.0 - 2.0) / 62.0;
+            let at = |rgba: &[u8], u: f32, v: f32| {
+                let place = |c: f32| (size as f32 / 2.0 + (c - 64.0) * unit) as usize;
+                pixel(rgba, size, place(u), place(v))
+            };
 
-        // #then both have a darker rim around a lighter face
-        let rim = pixel(&large, 128, 64, 6);
-        let face = pixel(&large, 128, 64, 20);
-        assert!(
-            face[1] > rim[1],
-            "face {face:?} should be lighter than rim {rim:?}"
-        );
-        assert!(pixel(&small, 32, 16, 6)[1] > pixel(&small, 32, 16, 2)[1]);
-        // #and a lit top fading to a deeper bottom
-        let low = pixel(&large, 128, 64, 108);
-        assert!(face[1] > low[1]);
+            // #then every bar is light, and a hole in the template
+            for (left, top, height) in MARK_BARS {
+                let (u, v) = (left + 7.0, top + height / 2.0);
+                let bar = at(&icon, u, v);
+                assert!(bar[1] > 190 && bar[3] == 255, "{size}: {bar:?}");
+                assert_eq!(at(&template, u, v)[3], 0, "{size}");
+            }
 
-        // #and both carry the dark triangle, a little right of centre
-        for (icon, size) in [(&large, 128), (&small, 32)] {
-            let centre = pixel(icon, size, size / 2 + size / 16, size / 2);
-            assert!(centre[1] < 40, "triangle missing at {size}: {centre:?}");
+            // #and the V is open above its lowest bar
+            assert!(at(&icon, 64.0, 40.0)[1] < 60, "{size}");
+            assert_eq!(at(&template, 64.0, 40.0), [0, 0, 0, 255], "{size}");
+
+            // #and the gradient runs from magenta to near black, with blue
+            // at the right
+            let start = at(&icon, 20.0, 20.0);
+            assert!(start[0] > 200 && start[0] > start[1], "{size}: {start:?}");
+            let end = at(&icon, 96.0, 114.0);
+            assert!(end[..3].iter().all(|&c| c < 60), "{size}: {end:?}");
+            let right = at(&icon, 118.0, 66.0);
+            assert!(right[2] > right[0], "{size}: {right:?}");
+
+            // #and the corners stay clear
+            assert_eq!(pixel(&icon, size, 1, 1)[3], 0, "{size}");
         }
-
-        // #and the corners stay clear
-        assert_eq!(pixel(&large, 128, 1, 1)[3], 0);
-
-        // #and the menu-bar template is the disc with the triangle cut out
-        let template = tray_template_rgba(44);
-        assert_eq!(pixel(&template, 44, 24, 22)[3], 0);
-        assert_eq!(pixel(&template, 44, 8, 22), [0, 0, 0, 255]);
     }
 
     #[test]
@@ -572,6 +604,51 @@ mod tests {
     }
 
     #[test]
+    fn relative_date_refresh_waits_for_the_next_label_change() {
+        use std::time::Duration;
+        let now: jiff::Timestamp = "2026-08-31T12:00:00Z".parse().unwrap();
+
+        let cases = [
+            // 30 seconds ago -> next second in 1s.
+            ("2026-08-31T11:59:30Z", Duration::from_secs(1)),
+            // 9 minutes 45 seconds ago -> "10 minutes ago" in 15s.
+            ("2026-08-31T11:50:15Z", Duration::from_secs(15)),
+            // 2 hours ago -> "3 hours ago" in 1h.
+            ("2026-08-31T10:00:00Z", Duration::from_secs(60 * 60)),
+            // 2 days ago -> "3 days ago" in 24h.
+            ("2026-08-29T12:00:00Z", Duration::from_secs(24 * 60 * 60)),
+            // 14 days ago -> "3 weeks ago" in 7d.
+            (
+                "2026-08-17T12:00:00Z",
+                Duration::from_secs(7 * 24 * 60 * 60),
+            ),
+            // 28 days ago -> calendar date at 30d boundary in 2d.
+            (
+                "2026-08-03T12:00:00Z",
+                Duration::from_secs(2 * 24 * 60 * 60),
+            ),
+        ];
+        for (iso, expected) in cases {
+            let wait = relative_date_refresh_after(iso, now).expect("within relative window");
+            assert_eq!(wait, expected, "for {iso}");
+            let before = format_relative_date(Locale::English, iso, now);
+            let after_time = now + jiff::SignedDuration::try_from(wait).unwrap();
+            let after = format_relative_date(Locale::English, iso, after_time);
+            assert_ne!(before, after, "label must change after {wait:?} for {iso}");
+        }
+
+        assert_eq!(
+            relative_date_refresh_after("2026-08-01T12:00:00Z", now),
+            None
+        );
+        assert_eq!(
+            relative_date_refresh_after("2026-09-01T12:00:00Z", now),
+            None
+        );
+        assert_eq!(relative_date_refresh_after("not-a-date", now), None);
+    }
+
+    #[test]
     fn dates_and_lengths_follow_the_interface_language() {
         let now: jiff::Timestamp = "2026-08-31T12:00:00Z".parse().unwrap();
         assert_eq!(format_date(Locale::Spanish, "2024-01-05"), "5 ene 2024");
@@ -636,6 +713,47 @@ mod tests {
             ("2026-08-17T12:00:00Z", "2주 전"),
         ] {
             assert_eq!(format_relative_date(Locale::Korean, added, now), expected);
+        }
+        assert_eq!(format_date(Locale::Indonesian, "2024-01-05"), "5 Jan 2024");
+        assert_eq!(format_date(Locale::Indonesian, "2024-09"), "Sep 2024");
+        assert_eq!(
+            format_total_ms(Locale::Indonesian, 7_980_000),
+            "2 jam 13 mnt"
+        );
+        assert_eq!(format_episode_ms(Locale::Indonesian, 2_280_000), "38 mnt");
+        for (added, expected) in [
+            ("2026-08-31T11:59:59Z", "1 detik lalu"),
+            ("2026-08-31T11:58:00Z", "2 menit lalu"),
+            ("2026-08-31T11:00:00Z", "1 jam lalu"),
+            ("2026-08-30T12:00:00Z", "1 hari lalu"),
+            ("2026-08-17T12:00:00Z", "2 minggu lalu"),
+        ] {
+            assert_eq!(
+                format_relative_date(Locale::Indonesian, added, now),
+                expected
+            );
+        }
+        assert_eq!(
+            format_date(Locale::Vietnamese, "2024-01-05"),
+            "5 Thg 1 2024"
+        );
+        assert_eq!(format_date(Locale::Vietnamese, "2024-09"), "Thg 9 2024");
+        assert_eq!(
+            format_total_ms(Locale::Vietnamese, 7_980_000),
+            "2 giờ 13 phút"
+        );
+        assert_eq!(format_episode_ms(Locale::Vietnamese, 2_280_000), "38 phút");
+        for (added, expected) in [
+            ("2026-08-31T11:59:59Z", "1 giây trước"),
+            ("2026-08-31T11:58:00Z", "2 phút trước"),
+            ("2026-08-31T07:00:00Z", "5 giờ trước"),
+            ("2026-08-30T12:00:00Z", "1 ngày trước"),
+            ("2026-08-17T12:00:00Z", "2 tuần trước"),
+        ] {
+            assert_eq!(
+                format_relative_date(Locale::Vietnamese, added, now),
+                expected
+            );
         }
     }
 

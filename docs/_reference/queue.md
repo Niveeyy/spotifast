@@ -9,6 +9,12 @@ under **Playing next**, are the songs you queued yourself. Below them,
 under **Next up**, are the songs that come next in whatever playlist or
 album is playing. Your songs always play first.
 
+For the first three seconds of a song on this computer, **Previous**
+can show the song behind it as soon as you press the button. Spotifast
+uses up to 20 songs from the built-in player's history, including when
+you press Previous several times quickly. Pressing it again at the
+oldest song keeps that song shown. The player still decides what plays.
+
 Above both, **Playing from** names where the playing song came from: the
 playlist, album, artist, or podcast, which opens when clicked, Liked
 Songs, or a radio named after the song, playlist, album, or artist it is
@@ -23,12 +29,18 @@ Starting and resuming are separate actions. With Shuffle off, a playlist's
 Double-clicking a row starts there, including with Shuffle on. **Play** in
 the player bar resumes the current song at its paused position.
 
-Since 0.10.0, the Shuffle button on a collection page changes the
-global playback mode without starting that collection. It can be selected
-before a playback device is active; the next **Play** uses the selection.
-While another collection plays, toggling Shuffle changes that playback's mode
-without switching to the page's collection. The queue then reflects the new
-play order.
+Shuffle belongs to each playlist, album, artist, radio and Liked Songs on its
+own, and is off until you turn it on there. Spotifast remembers the choice
+across restarts, on this computer only. Songs started from no such collection,
+as from search results or New Releases, share one choice.
+
+The Shuffle button on a collection page sets that collection's choice without
+starting it, also before a playback device is active; its next **Play** uses
+the choice. While another collection plays, its order and its queue stay as
+they are. On the page of the collection that is playing, the button does the
+same as the one in the player bar: it changes the order at once, and the queue
+reflects it. A Shuffle change made in another Spotify app applies to what is
+playing but is not remembered.
 
 Since 0.8.0, starting a playlist in its original order explicitly
 names its first available song from the loaded prefix. If that prefix is not
@@ -36,6 +48,8 @@ loaded, it requests playlist position zero. A page loaded from the middle
 never becomes the beginning. This keeps the full Spotify playlist context;
 the app does not replace it with a shortened list of loaded songs. A request
 waiting for local playback to reconnect keeps the song chosen at the click.
+With Shuffle on, a collection can start at any of its songs, also while only
+its first rows have loaded.
 
 Sorted and filtered views omit unavailable songs, and local files the local
 files folder does not hold, from their playback requests. The displayed rows keep their positions, and selecting a
@@ -174,11 +188,18 @@ counts once, and the notification reports only the rows actually added.
     them. So dropping a song, dragged from elsewhere, at a position in
     *Playing next* inserts it there, and dragging a row already in
     *Playing next* elsewhere in the same section moves it, only while this
-    computer is the active player. Otherwise every drop still just adds to
-    the end, exactly like **Add to queue**. *Next up* is never a drop
-    target: it plays from the current context, not from a list Spotifast
-    can rewrite. While *Playing next* is empty, drop the song on the player
-    bar's Queue button instead.
+    computer is the active player. Otherwise a song dropped from elsewhere
+    still just adds to the end, exactly like **Add to queue**. *Next up*
+    is never a drop target: it plays from the current context, not from a
+    list Spotifast can rewrite. While *Playing next* is empty, drop the
+    song on the player bar's Queue button instead.
+
+    Dropping a row of the queue back on the queue never queues its song a
+    second time. Where the row cannot move, because another device is
+    playing or because it is a *Next up* row, the drop does nothing. The
+    same holds for a row still held when its song starts and the queue
+    empties. To hear the song again, use **Add to queue**, or drop the
+    row on the player bar's Queue button.
 
 12. **A song you queued can be removed on its own, only on this
     computer.** Right-click a row under *Playing next*, or open its **…**

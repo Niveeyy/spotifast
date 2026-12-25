@@ -20,7 +20,6 @@ const CLOSE_GLYPH_INSET: i8 = 6;
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let locale = app.locale;
     let fit = super::yielding_panel(
         ui,
         "friends-panel",
@@ -42,57 +41,62 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         // The panel sits where the Queue would, under the same controls.
         let window_controls =
             super::window_controls_reservation(ui.ctx(), true, false, ui.available_width());
-        ui.add_space(window_controls.queue_top);
-        let mut close = false;
-        egui::Sides::new().shrink_left().show(
-            ui,
-            |ui| {
-                ui.add_space(4.0);
-                theme::text(
-                    ui,
-                    gettext(locale, "Listening activity"),
-                    theme::bold(16.0),
-                    palette.text,
-                );
-            },
-            |ui| {
-                close = theme::icon_button(
-                    ui,
-                    Icon::X,
-                    18.0,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(locale, "Close"),
-                )
-                .clicked();
-            },
-        );
-        if close {
-            app.actions.push(Action::ToggleFriendsPanel);
-        }
-        ui.add_space(12.0);
-        egui::ScrollArea::vertical()
-            .id_salt("friends-panel-scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| contents(app, ui));
+        panel_contents(app, ui, window_controls.queue_top);
     });
     // The Listening activity panel shares the Queue panel's width, so switching
     // between the two never moves the page.
     let width = response.response.rect.width();
-    if app.settings.accent_from_art {
-        let rect = response.response.rect;
-        ui.painter().vline(
-            rect.left() + 0.5,
-            rect.y_range(),
-            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
-        );
-    }
+    let rect = response.response.rect;
+    super::panel_to_foot(app, ui, rect, rect.left() + 0.5);
     if (width - app.settings.queue_width).abs() > 1.0
         && super::panel_width_chosen(ui, "friends-panel", &fit)
     {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
     }
+}
+
+/// The listening activity as a panel, `top` points down to clear the window
+/// buttons.
+pub(super) fn panel_contents(app: &mut App, ui: &mut egui::Ui, top: f32) {
+    let palette = app.palette;
+    let locale = app.locale;
+    // The panel is see-through and goes on behind the player: fading its rows
+    // into a plain colour would draw a band across it.
+    ui.spacing_mut().scroll.fade.strength = 0.0;
+    ui.add_space(top);
+    let mut close = false;
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            ui.add_space(4.0);
+            theme::text(
+                ui,
+                gettext(locale, "Listening activity"),
+                theme::bold(16.0),
+                palette.text,
+            );
+        },
+        |ui| {
+            close = theme::icon_button(
+                ui,
+                Icon::X,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(locale, "Close"),
+            )
+            .clicked();
+        },
+    );
+    if close {
+        app.actions.push(Action::ToggleFriendsPanel);
+    }
+    ui.add_space(12.0);
+    egui::ScrollArea::vertical()
+        .id_salt("friends-panel-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| contents(app, ui));
 }
 
 fn contents(app: &mut App, ui: &mut egui::Ui) {

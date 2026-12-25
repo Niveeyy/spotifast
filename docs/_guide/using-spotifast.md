@@ -5,6 +5,22 @@ description: Play music, arrange playlists, find lyrics, and make Spotifast your
 nav_order: 3
 ---
 
+## Sleep timer
+
+Right-click the song that is playing, in the player bar or in any list, and
+choose **Sleep timer** to pause playback after 5, 10, 15, 30, 45 or 60 minutes,
+or at the end of that track. The menu of whatever is playing then shows the
+time left, and changes or cancels the timer. A playing podcast episode offers
+it in the episode's own menu. The
+countdown keeps running while playback is paused; the track-end timer follows
+playback and seeking instead. Choosing another track in Spotifast cancels the
+track-end timer. A track change from another Spotify client near the predicted
+end can be mistaken for a natural transition and paused. Timers are kept only
+while Spotifast is running. On a remote device, network and playback reporting
+delays can make the pause arrive after
+the next track starts. If playback is unavailable when a timed countdown ends,
+the timer expires without resuming anything.
+
 ## Middle-click autoscroll
 
 On Windows, since 0.8.0, and on Linux once turned on, middle-click anywhere
@@ -65,9 +81,11 @@ list, greyed out, and is skipped when the playlist plays; **Show in this
 playlist** brings it back. Spotify keeps the choice, so it carries over to
 its other apps. This needs local playback.
 
-Point at a horizontal shelf, such as Made for you or Recently played on
-Home, and hold `Shift` while turning the mouse wheel. The shelf moves while
-the surrounding page stays put. Release `Shift` to scroll the page normally.
+On Home, in Search and on artist pages, point at a row of cards, or move into
+it with `Tab`, to see a round arrow at each edge with more cards beyond it.
+Click an arrow to move one page. You can also drag the cards sideways, swipe
+on a trackpad, or hold `Shift` while turning the mouse wheel. Release `Shift`
+to scroll the page normally.
 
 ## Podcasts on Home
 
@@ -105,10 +123,17 @@ playlist to insert, or on Liked Songs to save every selected song.
 Selected rows have a translucent neutral highlight. Keyboard focus uses
 the row highlight without an extra outline.
 
-Dragging an unselected row copies just that song. Reordering within a
-playlist still moves one song at a time. Several selected songs dropped back
-between the rows of their own open playlist stay where they are. Dropped on
-that playlist in the sidebar, they ask before being added again.
+Dragging an unselected row copies just that song. Several selected songs
+dropped between the rows of their own open playlist move there together, in
+the playlist's order, and the selection clears. Dropped on that playlist in
+the sidebar, they ask before being added again.
+
+Drag an album cover from Home, Search, an artist's discography or upcoming
+release card, or Your Library. On an album page, drag its cover or title. Drag
+an album name from a song row to do the same. Drop it on a sidebar playlist to
+append, or on Liked Songs to save every song. Songs are added in album order,
+so in Liked Songs the album's last song ends up on top, as when you save several
+selected songs. Unavailable tracks are included.
 
 ## Copying and pasting songs
 
@@ -152,6 +177,11 @@ The selected song appears in the player immediately, including while local
 playback reconnects. The full playlist remains the playback source, even
 when only its first page is loaded.
 
+Click a column heading to sort by it, again to reverse it, and once more to
+return to the list's own order. **Title** goes on to sort by artist (the
+heading reads **Artist**) before returning: artist A–Z, then Z–A, with each
+artist's songs grouped by album and then title.
+
 Double-click a song to start at that row. Sorting the table plays its chosen
 order when Shuffle is off. Shuffle chooses a random starting song unless you
 choose a specific row. To resume the current song at its paused position,
@@ -164,7 +194,10 @@ the option is disabled when controlling another device. **Add to queue** puts
 songs after those already queued. See [The Queue's Rules](/queue/).
 
 The **Shuffle** button beside **Play** selects the playback order without
-starting the playlist. Select Shuffle first, then press **Play**.
+starting the playlist. Select Shuffle first, then press **Play**. Each
+playlist and album remembers its own choice, also after a restart: turning
+Shuffle on in one leaves it off in the others. The Shuffle button in the
+player bar changes it for what is playing.
 
 When you start a song from a sorted playlist or Liked Songs, it appears in
 the player bar straight away while playback connects. Sorting changes the
@@ -173,6 +206,15 @@ order you hear without rearranging the playlist saved on Spotify.
 Local songs show readable titles, artists, and albums, including spaces and
 accented characters. Names saved in older playlist caches are corrected
 automatically when the cache is read.
+
+A song that is no longer available, or not available in your country, stays
+in its playlist with its whole row greyed out and does not play. A removed
+song often keeps only its cover and album, without a title or length. On an
+album page such a song is greyed out the same way, from the answer that brings
+the [play counts](#play-counts), so it needs playback on this computer.
+When Spotify leaves playability unknown, a song in an owned or followed
+playlist is also dimmed if its title, artist credit or positive duration is
+missing. You can still try to play it.
 
 Sorted and filtered views omit unavailable songs and local files from playback.
 The rows stay visible, and selecting a repeated song starts that occurrence. Filtering a playlist or Liked Songs plays only the matching songs,
@@ -186,6 +228,14 @@ depend on position. **Move up**, **Move down**, and drag-reorder stay on the
 default order, where the rows on screen match the order saved on Spotify.
 Right-clicking the playing song in the player bar offers the same removal
 while it plays from a playlist you can edit.
+
+## Album pages
+
+A wide window shows the album's cover, title and buttons beside its songs,
+and they stay in view while the songs scroll. An upright window shows a large
+cover with the title and buttons next to it, over the songs, and a small window
+keeps a compact header. Other albums you have saved follow under the songs,
+those by the same artist first.
 
 ## Viewing cover artwork
 
@@ -214,10 +264,24 @@ filtering and sorting stay visible. Spotifast finishes saving your edits before
 loading changes from Spotify. If loading fails, your songs stay visible and
 you can choose **Retry**.
 
+An open playlist also picks up changes by itself after a few
+minutes, such as Release Radar's new songs.
+
 A podcast's **…** menu has the same **Refresh**. It asks Spotify for the
 podcast again instead of reusing the episodes loaded earlier, so new
 episodes appear without restarting Spotifast. The episodes already shown
 stay until the new list arrives.
+
+## Tabs and the library
+
+The tabs above the page open Home and the library's four shelves: Playlists,
+Albums, Artists and Podcasts. Each shelf is a page with its own search, order,
+and a choice of rows or covers. In a narrow window the tabs move to a row of
+their own. Press `Ctrl+B` for the library sidebar as well, for example to drag
+songs onto a playlist.
+
+Home lists the playlist you last played with its first songs. Without one it
+shows Liked Songs.
 
 ## Playing from the sidebar
 
@@ -227,6 +291,9 @@ Pointing at a row's cover art also shows a play button, but only when the
 sidebar is not in compact mode.
 
 ## Playing a song from search
+
+The best match for a search has its own card with a large cover and a Play
+button. In a wide window the matching songs and albums stand beside it.
 
 A song picked from the search results plays on its own, and, with Autoplay on,
 Spotify continues with songs it suggests after it, as in the Spotify apps. The other results are
@@ -288,8 +355,10 @@ this playlist**. On macOS, both `Delete` and `Fn+Delete` work. Text fields,
 dialogs and open menus keep Delete from acting on the list.
 
 Press and hold the player bar's volume slider to update local volume without
-moving the pointer. Spotifast's own Soloist follows a drag as you go; other
-remote volume is sent on release. Both keep your chosen
+moving the pointer. Spotifast's own Soloist and a Sonos follow a drag as you
+go. A long drag on a Sonos pauses live updates to stay within Spotify's
+limits. Releasing the slider sends the final level. Other remote devices
+receive the volume on release. Spotifast keeps your chosen
 level while Spotify updates, including during rate limits. Fresh updates
 can confirm the level or show a change made on another device. Some speakers,
 Sonos among them, report the old level for a few seconds after a change, so
@@ -330,6 +399,7 @@ Winamp skins do not yet have equivalent accessibility coverage.
 | `N` / `P` | Full screen lyrics: next or previous MilkDrop preset |
 | `Ctrl+F` or `/` | Search |
 | `Ctrl+B` | Show or hide the sidebar |
+| `Ctrl+K` | Go to a page, one of your playlists, or a recent search |
 | `Alt+←` / `Alt+→` | Back or forward |
 | `Page Up` / `Page Down` | Scroll the main page one page |
 | `Home` / `End` | Top or bottom of the main page |
@@ -348,6 +418,11 @@ Winamp skins do not yet have equivalent accessibility coverage.
 
 On macOS, `Cmd` replaces `Ctrl`. A focused text field keeps its usual keys
 for its own text.
+
+In the built-in player, **Previous** restarts the current song when there
+is no earlier song in the play order. This works with Shuffle on too. On
+a restored, paused playlist, **Previous** at the first song returns it to
+0:00 and leaves it paused.
 
 Repeat cycles through off, the whole list, and one song. As in Spotify's own
 apps, choosing another song while one song repeats (Next, Previous, or playing
@@ -527,7 +602,8 @@ Appearance** sets how often it and the mini player's analyser draw: 30, 60
 which follows the display. They draw at half that rate while Spotifast's
 window is out of focus, at most 30 frames a second while the system saves
 energy, and not at all while nobody can see the window: minimised, in the
-tray, with the display off or the screen locked. MilkDrop has its own frame
+tray, with the display off or the screen locked. Toasts fade at the same
+rate, and ask for no frames between their fades. MilkDrop has its own frame
 rate. Disable **Click player bar to change
 visualizer** in **Settings > Appearance** to prevent accidental changes.
 
@@ -648,8 +724,19 @@ badges beside Search. In narrow windows those badges show only their icons.
 The bar stays above the page. Library, Queue and Lyrics keep their full height.
 When the window narrows, Library, Queue and Lyrics give up width before the
 top bar runs out of room, and return to the widths you chose once it widens.
-With Queue or Lyrics open, the window cannot be made narrower than the room
-they need beside the page.
+With Queue or Lyrics open, the window reserves room for them beside the page,
+but limits that minimum width to fit the current monitor. When a narrow display
+leaves too little room, the top bar leaves out what does not fit, starting with
+Settings, MilkDrop and the mini player. Settings stays in the account menu, the
+other two keep their shortcuts, and closing a panel brings the buttons back.
+Moving between displays also updates the minimum for that display's scaling.
+On Windows, reopening the window uses the destination display's scaling
+so a higher scale on the primary display does not enlarge the saved size.
+
+The player floats over the foot of the window and the page runs on underneath
+it. In an upright window, such as on a portrait monitor, the seek bar gets a
+row of its own, and Queue, Lyrics and Listening activity open under the page
+instead of beside it. Drag the panel's top edge to change its height.
 Hover to read the device name or available version; click to open the device
 picker or update window.
 
@@ -734,7 +821,7 @@ volume for Spotifast alone.
 
 The people button in the player bar, beside Queue and Lyrics, opens what the
 people you follow on Spotify are listening to. It takes the place of the
-Queue or Lyrics panel on the right, and they take its place in turn. While
+Queue or Lyrics panel, and they take its place in turn. While
 it is open it refreshes every 15 seconds.
 
 A blue dot on the avatar and bars in place of the time mean the person is
@@ -774,9 +861,10 @@ of songs Spotify picks to go with it, without starting playback. Playlist,
 album, and artist menus have **Go to playlist radio**, **Go to album radio**,
 and **Go to artist radio**.
 
-A song radio starts its list with the song it is based on, once, followed by
-the rest of Spotify's mix in its order. Shuffle still decides what plays
-first. If Spotify will not provide the seed song, the radio leaves it out.
+A song radio puts the song you chose first, then keeps Spotify's order.
+For example, a 50-song mix includes that song in its 50. If Spotify
+cannot play it, the full mix remains. A mix with just one other song
+keeps both songs. Shuffle still decides what plays first.
 
 Spotify mixes a radio afresh each time it is asked, so the page keeps the
 songs it shows: **Play**, **Shuffle**, and a double-clicked row play those
@@ -800,6 +888,25 @@ count sort last.
 
 The same answer gives an artist's monthly listeners, which the top of the
 artist page then shows first.
+
+When your Liked Songs include at least one song crediting an artist (as
+primary or featured artist), their artist page shows a **Liked Songs** row
+above Popular. Select it to open **Liked songs by {artist}**, a playable,
+shuffleable, filterable list of those songs in liked order.
+
+Opening an artist page never loads your whole Liked Songs. The row goes by the
+liked songs Spotifast already has and gives a count only once all of them are
+loaded. The list loads the rest as you scroll, sort or filter it, and Play and
+Shuffle use the songs it shows so far.
+
+## Albums on several discs
+
+An album released on more than one disc, such as a double album or a deluxe
+edition with bonus discs, shows a **Disc 1**, **Disc 2** heading above each
+disc's songs, and numbers the songs within their own disc, as Spotify's
+track numbers do. On a long album, a disc's heading appears once the songs
+around it have loaded, without moving the songs on screen. Sorting the album
+by a column hides the headings and numbers the songs in the sorted order.
 
 ## Discography
 
@@ -828,6 +935,13 @@ The browser's **Open in app** action uses the registered `spotify:` handler.
 Pasting an HTTPS address into the browser opens Spotify's website; Spotifast
 does not take over HTTP or HTTPS associations.
 
+## Playlist contributors
+
+On a playlist made together, the **Added by** column names the person who put
+each song there. Their Spotify picture sits beside the name, or the round user
+placeholder when there is none, so you can scan who added what without reading
+every name.
+
 ## Playlist covers
 
 **In development, not included in 0.8.0:** open a playlist you own and choose
@@ -848,6 +962,10 @@ Choose the microphone button in the player bar, or press **L**, to open lyrics.
 A local file from a playlist shows the words in a `.lrc` file of the same name
 beside it, or in its own tags, and the cover in its tags; otherwise lyrics come
 from LRCLIB by its artist, title, album and length.
+A synced entry that times each word, as enhanced LRC files and many LRCLIB
+transcriptions do, fills the line as it is sung: the words already sung take
+the accent colour, the rest wait in the quiet one.
+When the system asks for less motion, each word lights up whole instead.
 Synced lyrics follow the playing line automatically. Scroll to pause following,
 choose **Follow** to resume it, or choose a line to jump to that part of the song.
 Scrolling to the end of synced lyrics removes the empty room once the lines
@@ -863,7 +981,9 @@ scroll smoothly and highlight the playing line automatically. Scrolling by
 hand pauses following; choose **Follow** to resume. Since 0.11.0, a wide
 window shows the song's cover beside the lyrics, the two centred together,
 and a song without words, such as an instrumental, shows just its cover in
-the middle of the screen.
+the middle of the screen. The song's title under the cover opens its album,
+and an artist's name opens that artist's page, the same as on the player bar;
+the full screen gives way to the page you chose.
 
 Press **V** in full screen lyrics, or click anywhere that isn't a line of
 lyrics or a control, to put MilkDrop behind the words instead of the cover's

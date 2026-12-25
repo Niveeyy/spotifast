@@ -42,10 +42,10 @@ struct CachedM4a {
 static M4A_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedM4a>>> = LazyLock::new(Default::default);
 
 /// Result of scanning the user's chosen local files folder.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct ScanResult {
     /// Map of normalized `spotify:local:...` URI -> file path on disk.
-    pub uris: HashMap<String, PathBuf>,
+    pub uris: crate::app::LocalFiles,
     /// Audio files inside the folder that could not be matched to a Spotify URI.
     pub unreadable: Vec<(PathBuf, String)>,
     /// Tag-grouped local albums and artist index (read-only).
@@ -738,13 +738,11 @@ pub struct MissingLocalTrack {
 /// existing URI matching stays identical, and adds `.m4a` scanning with the
 /// same URI format and modification-time caching.
 pub fn scan_folder(folder: &Path) -> ScanResult {
-    let mut uris: HashMap<String, PathBuf> =
-        librespot_playback::local_file::create_local_file_lookup(&[folder.to_path_buf()])
-            .iter()
-            .map(|(uri, path)| (uri.to_uri(), path.to_path_buf()))
-            .collect();
-
-    let matched_paths: HashSet<PathBuf> = uris.values().cloned().collect();
+    let lookup = librespot_playback::local_file::create_local_file_lookup(&[folder.to_path_buf()]);
+    let matched_paths: HashSet<PathBuf> =
+        lookup.iter().map(|(_, path)| path.to_path_buf()).collect();
+    // M4A files, which the player's lookup leaves out.
+    let mut m4a_uris: HashMap<String, PathBuf> = HashMap::new();
     let mut all_librespot_files = Vec::new();
     let mut m4a_files = Vec::new();
     if folder.is_dir() {
@@ -791,7 +789,7 @@ pub fn scan_folder(folder: &Path) -> ScanResult {
         };
         match outcome {
             Ok(uri) => {
-                uris.entry(uri).or_insert(path);
+                m4a_uris.entry(uri).or_insert(path);
             }
             Err(reason) => unreadable.push((path, reason)),
         }
@@ -800,9 +798,10 @@ pub fn scan_folder(folder: &Path) -> ScanResult {
     unreadable.sort_by(|a, b| a.0.cmp(&b.0));
 
     // Build read-only album/artist index from matched files (deduplicated by path).
+    let uris = crate::app::LocalFiles::with_extra(lookup, m4a_uris);
     let mut seen_paths = HashSet::new();
     let mut meta_list = Vec::new();
-    for (uri, path) in &uris {
+    for (uri, path) in uris.iter() {
         if !seen_paths.insert(path.clone()) {
             continue;
         }

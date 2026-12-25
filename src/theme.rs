@@ -248,15 +248,36 @@ impl Palette {
         }
     }
 
+    /// The panel each of Home's sections sits on: a shade darker than the
+    /// page, letting the cover's gradient through.
+    pub fn section_fill(&self) -> Color32 {
+        Color32::from_black_alpha(if self.dark { 77 } else { 12 })
+    }
+
+    /// A tile on a section's panel, at rest and under the pointer. Over the
+    /// gradient it only lightens what shows through.
+    pub fn section_tile(&self, gradient_active: bool, hovered: bool) -> Color32 {
+        match (gradient_active, self.dark, hovered) {
+            (true, true, false) => Color32::from_white_alpha(18),
+            (true, true, true) => Color32::from_white_alpha(34),
+            (true, false, false) => Color32::from_white_alpha(150),
+            (true, false, true) => Color32::from_white_alpha(210),
+            (false, _, false) => self.surface,
+            (false, _, true) => self.surface_hover,
+        }
+    }
+
     /// Slightly stronger neutral backing for the player bar so controls pop clearly.
     pub fn player_bar_fill(&self, gradient_active: bool) -> Color32 {
         if !gradient_active {
             return self.panel;
         }
+        // Pages scroll underneath the player, so it lets only a hint of
+        // them through.
         if self.dark {
-            Color32::from_black_alpha(132)
+            Color32::from_rgba_unmultiplied(20, 20, 20, 247)
         } else {
-            Color32::from_white_alpha(180)
+            Color32::from_white_alpha(247)
         }
     }
 }
@@ -394,7 +415,13 @@ pub const ROW_HEIGHT: f32 = 56.0;
 pub const COMPACT_ROW_HEIGHT: f32 = 48.0;
 /// The compact track list: one line, no cover.
 pub const THIN_ROW_HEIGHT: f32 = 36.0;
+/// The floating player: controls and song beside each other.
 pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
+/// The floating player on an upright window, with the seek bar on a row of
+/// its own.
+pub const PLAYER_BAR_TALL_HEIGHT: f32 = 132.0;
+/// The room between the floating player and the window's foot.
+pub const PLAYER_BAR_GAP: f32 = 16.0;
 /// The narrowest either right-hand panel goes. The queue and the lyrics
 /// take the same edge and swap places there, so a width that suits one
 /// has to suit the other, or the window would jump on the swap.
@@ -463,8 +490,82 @@ pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
     fastframe_titlebar::install(ctx);
+    // Keep embedded SVG UI icon textures permanently cached across hover
+    // transitions instead of letting egui's default loader evict secondary
+    // icon sizes every pass (which re-rasterises with resvg and re-uploads
+    // GPU textures on every row hover).
+    ctx.add_texture_loader(std::sync::Arc::new(SvgIconTextureLoader::default()));
     // Colour emoji over every text egui draws (see `crate::emoji`).
     ctx.add_plugin(fastframe_emoji::EmojiPlugin::default());
+}
+
+type SvgCacheKey = (String, egui::load::SizeHint, egui::TextureOptions);
+type SvgCacheMap = std::collections::HashMap<SvgCacheKey, (Vec2, egui::TextureHandle)>;
+
+#[derive(Default)]
+struct SvgIconTextureLoader {
+    cache: std::sync::Mutex<SvgCacheMap>,
+}
+
+impl egui::load::TextureLoader for SvgIconTextureLoader {
+    fn id(&self) -> &str {
+        concat!(module_path!(), "::SvgIconTextureLoader")
+    }
+
+    fn load(
+        &self,
+        ctx: &egui::Context,
+        uri: &str,
+        texture_options: egui::TextureOptions,
+        size_hint: egui::load::SizeHint,
+    ) -> egui::load::TextureLoadResult {
+        if !(uri.starts_with("bytes://") && uri.ends_with(".svg")) {
+            return Err(egui::load::LoadError::NotSupported);
+        }
+        let key = (uri.to_owned(), size_hint, texture_options);
+        if let Ok(guard) = self.cache.lock()
+            && let Some((source_size, handle)) = guard.get(&key)
+        {
+            return Ok(egui::load::TexturePoll::Ready {
+                texture: egui::load::SizedTexture::new(handle.id(), *source_size),
+            });
+        }
+        match ctx.try_load_image(uri, size_hint)? {
+            egui::load::ImagePoll::Pending { size } => {
+                Ok(egui::load::TexturePoll::Pending { size })
+            }
+            egui::load::ImagePoll::Ready { image } => {
+                let source_size = image.source_size();
+                let handle = ctx.load_texture(uri, image, texture_options);
+                let texture = egui::load::SizedTexture::new(handle.id(), source_size);
+                if let Ok(mut guard) = self.cache.lock() {
+                    if guard.len() >= 512 {
+                        guard.clear();
+                    }
+                    guard.insert(key, (source_size, handle));
+                }
+                Ok(egui::load::TexturePoll::Ready { texture })
+            }
+        }
+    }
+
+    fn forget(&self, uri: &str) {
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.retain(|(cached_uri, _, _), _| cached_uri != uri);
+        }
+    }
+
+    fn forget_all(&self) {
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.clear();
+        }
+    }
+
+    fn byte_size(&self) -> usize {
+        self.cache
+            .lock()
+            .map_or(0, |guard| guard.values().map(|(_, h)| h.byte_size()).sum())
+    }
 }
 
 /// Applies the palette to egui's own widgets so dialogs, menus, and text
@@ -925,12 +1026,12 @@ pub fn play_glyph_offset(icon: Icon, icon_size: f32) -> Vec2 {
     }
 }
 
-/// The app's mark, the same picture as the app icon: the polished green
-/// disc with the play triangle, rasterised once per size by
-/// `util::app_icon_rgba` and drawn wherever the app shows its logo.
+/// The app's mark, the same picture as the app icon: the V of music bars on
+/// its gradient, rasterised once per size by `util::app_icon_rgba` and
+/// drawn wherever the app shows its logo.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ppp = ui.ctx().pixels_per_point();
-    // The raster keeps two pixels of margin on each side of the disc.
+    // The raster keeps two pixels of margin on each side of the mark.
     let pixels = (diameter * ppp).round() as usize + 4;
     let id = egui::Id::unique(("spotifast-logo", pixels));
     let texture = ui
@@ -1042,6 +1143,10 @@ fn paint_circle_button(
 
 /// A disc the size of a [`circle_button`] whose icon is replaced by a
 /// spinner: the pressed play button itself shows that Spotify is reacting.
+///
+/// The arc fades in over [`crate::motion::ANIMATION_TIME`], so an answer that
+/// comes in a frame or two leaves only a faint trace instead of a dark arc
+/// flashing across the disc. It is gone the frame the button returns.
 pub fn circle_spinner(
     ui: &mut egui::Ui,
     diameter: f32,
@@ -1053,19 +1158,34 @@ pub fn circle_spinner(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, ui.is_enabled(), tooltip)
     });
+    let strength = spinner_strength(ui.ctx(), response.id.with("spinner-strength"));
     if ui.is_rect_visible(rect) {
         ui.painter()
             .circle_filled(rect.center(), diameter / 2.0, fill);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
             egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
         ));
-        spinner(&mut child, diameter * 0.55, spin);
+        spinner(&mut child, diameter * 0.55, spin.gamma_multiply(strength));
     }
     if tooltip.is_empty() {
         response
     } else {
         response.on_hover_text(tooltip)
     }
+}
+
+/// How strongly the spinner kept under `id` is drawn, from 0 on the frame it
+/// first shows to 1 after [`crate::motion::ANIMATION_TIME`]. A spinner
+/// missing for a frame starts over, so each wait fades in its own arc.
+fn spinner_strength(ctx: &egui::Context, id: egui::Id) -> f32 {
+    let now = ctx.input(|input| input.time);
+    let frame = ctx.cumulative_frame_nr();
+    let started = ctx
+        .data(|data| data.get_temp::<(f64, u64)>(id))
+        .filter(|(_, seen)| frame.saturating_sub(*seen) <= 1)
+        .map_or(now, |(started, _)| started);
+    ctx.data_mut(|data| data.insert_temp(id, (started, frame)));
+    ((now - started) / f64::from(crate::motion::ANIMATION_TIME)).clamp(0.0, 1.0) as f32
 }
 
 /// A pill-shaped text button: filled for the primary action, outlined
@@ -1286,6 +1406,25 @@ pub fn text(
     font: egui::FontId,
     color: Color32,
 ) -> Response {
+    text_with_sense(ui, text, font, color, Sense::hover())
+}
+
+pub fn draggable_text(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    font: egui::FontId,
+    color: Color32,
+) -> Response {
+    text_with_sense(ui, text, font, color, Sense::click_and_drag())
+}
+
+fn text_with_sense(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    font: egui::FontId,
+    color: Color32,
+    sense: Sense,
+) -> Response {
     let text = text.into();
     if crate::bidi::is_rtl(&text) {
         // Laid out here so a cut lands at the reading end, on the left.
@@ -1298,12 +1437,13 @@ pub fn text(
             1,
             Some(crate::bidi::ELLIPSIS),
         );
-        return ui.add(egui::Label::new(galley).selectable(false));
+        return ui.add(egui::Label::new(galley).selectable(false).sense(sense));
     }
     ui.add(
         egui::Label::new(egui::RichText::new(text).font(font).color(color))
             .truncate()
-            .selectable(false),
+            .selectable(false)
+            .sense(sense),
     )
 }
 
@@ -1313,6 +1453,25 @@ pub fn link(
     text: impl Into<String>,
     font: egui::FontId,
     color: Color32,
+) -> Response {
+    link_with_sense(ui, text, font, color, Sense::click())
+}
+
+pub fn draggable_link(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    font: egui::FontId,
+    color: Color32,
+) -> Response {
+    link_with_sense(ui, text, font, color, Sense::click_and_drag())
+}
+
+fn link_with_sense(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    font: egui::FontId,
+    color: Color32,
+    sense: Sense,
 ) -> Response {
     let text = text.into();
     let response = if crate::bidi::is_rtl(&text) {
@@ -1325,17 +1484,13 @@ pub fn link(
             1,
             Some(crate::bidi::ELLIPSIS),
         );
-        ui.add(
-            egui::Label::new(galley)
-                .selectable(false)
-                .sense(Sense::click()),
-        )
+        ui.add(egui::Label::new(galley).selectable(false).sense(sense))
     } else {
         ui.add(
             egui::Label::new(egui::RichText::new(text.clone()).font(font).color(color))
                 .truncate()
                 .selectable(false)
-                .sense(Sense::click()),
+                .sense(sense),
         )
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &text));
@@ -1378,8 +1533,8 @@ pub(crate) mod tests {
         assert!(hover.b() >= 0x3c && hover.b() < 0x50, "{hover:?}");
     }
 
-    /// The logo drawn in the app is the app icon's own picture, not a
-    /// disc in the theme's accent colour: it uploads the icon's pixels.
+    /// The logo drawn in the app is the app icon's own picture, not one
+    /// in the theme's accent colour: it uploads the icon's pixels.
     #[test]
     fn the_logo_in_the_app_is_the_app_icon() {
         // #given the logo drawn 40 points wide at twice the pixel density
@@ -2057,5 +2212,110 @@ pub(crate) mod tests {
             );
             assert!(fonts.font_data.contains_key(&family[0]));
         }
+    }
+
+    /// Embedded SVG icons rendered at multiple sizes stay cached across passes
+    /// instead of being evicted when a hover-only size temporarily disappears.
+    #[test]
+    fn svg_icon_textures_stay_cached_across_passes() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let uri = Icon::PlayFilled.uri();
+        let opts = egui::TextureOptions::LINEAR;
+        let large = egui::load::SizeHint::Size {
+            width: 24,
+            height: 24,
+            maintain_aspect_ratio: true,
+        };
+        let hover = egui::load::SizeHint::Size {
+            width: 18,
+            height: 18,
+            maintain_aspect_ratio: true,
+        };
+
+        let load_id = |size: egui::load::SizeHint| match ctx.try_load_texture(uri, opts, size) {
+            Ok(egui::load::TexturePoll::Ready { texture }) => texture.id,
+            Ok(egui::load::TexturePoll::Pending { .. }) => {
+                panic!("expected ready SVG icon texture, got Pending")
+            }
+            Err(err) => panic!("expected ready SVG icon texture, got error: {err}"),
+        };
+
+        let large_id = load_id(large);
+        let hover_id = load_id(hover);
+        assert_ne!(large_id, hover_id);
+
+        // Advance several passes using only the large size; the hover size
+        // must keep the exact same TextureId without re-uploading.
+        for _ in 0..4 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_ui| {
+                assert_eq!(load_id(large), large_id);
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(load_id(hover), hover_id);
+    }
+
+    /// Draws a play disc's spinner in one frame at `time` (or nothing, for a
+    /// frame that shows the button instead), and answers the alpha its arc is
+    /// drawn with, or `None` when it draws no arc.
+    fn spinner_alpha(ctx: &egui::Context, time: f64, drawn: bool) -> Option<u8> {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            if drawn {
+                circle_spinner(ui, 36.0, Color32::WHITE, Color32::BLACK, "");
+            }
+        });
+        output.textures_delta.clear();
+        fn arc_alpha(shape: &egui::Shape) -> Option<u8> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(arc_alpha),
+                egui::Shape::Path(path) => match path.stroke.color {
+                    egui::epaint::ColorMode::Solid(color) => Some(color.a()),
+                    egui::epaint::ColorMode::UV(_) => None,
+                },
+                _ => None,
+            }
+        }
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| arc_alpha(&clipped.shape))
+    }
+
+    /// A play button's spinner fades its arc in, so an answer that comes
+    /// within a frame or two never flashes a dark arc on the disc.
+    #[test]
+    fn a_play_spinner_fades_its_arc_in() {
+        // #given a spinner that first shows at 10 s
+        let ctx = egui::Context::default();
+
+        // #then its arc is invisible on that frame, faint soon after, and
+        // fully drawn once it has had time to fade in
+        assert_eq!(spinner_alpha(&ctx, 10.0, true), Some(0), "first frame");
+        let partway = spinner_alpha(&ctx, 10.06, true).expect("an arc");
+        assert!(
+            (1..255).contains(&partway),
+            "a faint arc, got alpha {partway}"
+        );
+        assert_eq!(spinner_alpha(&ctx, 10.2, true), Some(255), "faded in");
+        assert_eq!(spinner_alpha(&ctx, 11.0, true), Some(255), "stays drawn");
+    }
+
+    /// Each wait fades in its own arc: a spinner that went away for a frame
+    /// starts again from nothing rather than coming back fully drawn.
+    #[test]
+    fn a_play_spinner_starts_over_after_the_button_returns() {
+        // #given a spinner that faded in fully, then gave way to the button
+        let ctx = egui::Context::default();
+        spinner_alpha(&ctx, 10.0, true);
+        assert_eq!(spinner_alpha(&ctx, 10.5, true), Some(255));
+        spinner_alpha(&ctx, 10.6, false);
+
+        // #then the next wait starts with an invisible arc again
+        assert_eq!(spinner_alpha(&ctx, 10.7, true), Some(0));
     }
 }

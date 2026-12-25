@@ -60,88 +60,11 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             app.show_lyrics_panel,
             ui.available_width(),
         );
-        ui.add_space(window_controls.queue_top);
-        // Measure buttons first and give the remaining width to the chips.
-        // Without `shrink_left`, wrapped chips can overlap the close button.
-        let tab = app.queue_tab;
-        let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
-        let mut picked = None;
-        let mut close = false;
-        let mut save = false;
-        egui::Sides::new().shrink_left().show(
-            ui,
-            |ui| {
-                ui.add_space(4.0);
-                picked = widgets::chips(
-                    ui,
-                    &palette,
-                    &[
-                        (QueueTab::Queue, &gettext(app.locale, "Queue")),
-                        (QueueTab::Recents, &gettext(app.locale, "Recent")),
-                    ],
-                    tab,
-                );
-            },
-            |ui| {
-                close = theme::icon_button(
-                    ui,
-                    Icon::X,
-                    18.0,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(app.locale, "Close"),
-                )
-                .clicked();
-                save = save_button(ui, &palette, offer_save, app.locale);
-            },
-        );
-        if let Some(tab) = picked {
-            app.actions.push(Action::SetQueueTab(tab));
-        }
-        if close {
-            app.actions.push(Action::ToggleQueuePanel);
-        }
-        if save {
-            app.actions.push(Action::SaveQueueAsPlaylist);
-        }
-        ui.add_space(8.0);
-        // Lazy load recents when tab becomes visible.
-        if app.queue_tab == QueueTab::Recents
-            && !app.recents.loading
-            && !app.recents.complete
-            && app.recents.items.is_empty()
-            && app.recents.error.is_none()
-        {
-            app.actions.push(Action::LoadMoreRecents);
-        }
-        crate::autoscroll::show(
-            ui,
-            "queue-panel-scroll",
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                // Keep rows and headings clear of the scroll bar.
-                .content_margin(egui::Margin {
-                    left: 0,
-                    right: 12,
-                    top: 0,
-                    bottom: 0,
-                }),
-            egui::Vec2b::new(false, true),
-            |ui| match app.queue_tab {
-                QueueTab::Queue => contents(app, ui, true),
-                QueueTab::Recents => recents_contents(app, ui),
-            },
-        );
+        panel_contents(app, ui, window_controls.queue_top);
     });
     let width = response.response.rect.width();
-    if app.settings.accent_from_art {
-        let rect = response.response.rect;
-        ui.painter().vline(
-            rect.left() + 0.5,
-            rect.y_range(),
-            egui::Stroke::new(1.0, palette.outline.gamma_multiply(0.45)),
-        );
-    }
+    let rect = response.response.rect;
+    super::panel_to_foot(app, ui, rect, rect.left() + 0.5);
     // Adopt the drawn width only from the person's own drag. The panel
     // also draws clamped copies of widths chosen elsewhere (the
     // fullscreen column shares this setting below the panel minimum),
@@ -150,6 +73,86 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
     }
+}
+
+/// The queue as a panel, `top` points down to clear the window buttons.
+pub(super) fn panel_contents(app: &mut App, ui: &mut egui::Ui, top: f32) {
+    let palette = app.palette;
+    // The panel is see-through and goes on behind the player: fading its rows
+    // into a plain colour would draw a band across it.
+    ui.spacing_mut().scroll.fade.strength = 0.0;
+    ui.add_space(top);
+    // Measure buttons first and give the remaining width to the chips.
+    // Without `shrink_left`, wrapped chips can overlap the close button.
+    let tab = app.queue_tab;
+    let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
+    let mut picked = None;
+    let mut close = false;
+    let mut save = false;
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            ui.add_space(4.0);
+            picked = widgets::chips(
+                ui,
+                &palette,
+                &[
+                    (QueueTab::Queue, &gettext(app.locale, "Queue")),
+                    (QueueTab::Recents, &gettext(app.locale, "Recent")),
+                ],
+                tab,
+            );
+        },
+        |ui| {
+            close = theme::icon_button(
+                ui,
+                Icon::X,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(app.locale, "Close"),
+            )
+            .clicked();
+            save = save_button(ui, &palette, offer_save, app.locale);
+        },
+    );
+    if let Some(tab) = picked {
+        app.actions.push(Action::SetQueueTab(tab));
+    }
+    if close {
+        app.actions.push(Action::ToggleQueuePanel);
+    }
+    if save {
+        app.actions.push(Action::SaveQueueAsPlaylist);
+    }
+    ui.add_space(8.0);
+    // Lazy load recents when tab becomes visible.
+    if app.queue_tab == QueueTab::Recents
+        && !app.recents.loading
+        && !app.recents.complete
+        && app.recents.items.is_empty()
+        && app.recents.error.is_none()
+    {
+        app.actions.push(Action::LoadMoreRecents);
+    }
+    crate::autoscroll::show(
+        ui,
+        "queue-panel-scroll",
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            // Keep rows and headings clear of the scroll bar.
+            .content_margin(egui::Margin {
+                left: 0,
+                right: 12,
+                top: 0,
+                bottom: 0,
+            }),
+        egui::Vec2b::new(false, true),
+        |ui| match app.queue_tab {
+            QueueTab::Queue => contents(app, ui, true),
+            QueueTab::Recents => recents_contents(app, ui),
+        },
+    );
 }
 
 /// Fullscreen queue column width bounds, shared with the lyrics layout
@@ -347,10 +350,15 @@ const SECTION_GAP: f32 = 14.0;
 fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     let palette = app.palette;
     // Neither the Web API nor librespot can reorder or insert into a live
-    // remote queue, so without local playback active every drop just
-    // appends, same as the "Add to queue" menu item.
+    // remote queue, so without local playback active a song dropped from
+    // elsewhere just appends, same as the "Add to queue" menu item.
     let reorderable = app.queue_locally_reorderable();
-    if !reorderable && let Some(track) = queue_drop(ui, ui.clip_rect()) {
+    if !reorderable
+        && let Some(track) = queue_drop(ui, ui.clip_rect())
+        // A row of the queue itself is queued already and cannot move
+        // here, so appending it would only queue the song a second time.
+        && !track.from_queue
+    {
         app.actions.push(Action::QueueMany {
             songs: track
                 .items
@@ -430,6 +438,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 show_album: !compact,
                 added_at: None,
                 added_by: None,
+                added_by_id: None,
                 show_added_by: false,
                 show_plays: false,
                 compact,
@@ -446,7 +455,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     if queue_is_empty(app) {
         // Nothing queued at all yet: the only slot a drop could land on is
         // the first one.
-        if reorderable && let Some(track) = queue_drop(ui, ui.clip_rect()) {
+        if reorderable
+            && let Some(track) = queue_drop(ui, ui.clip_rect())
+            // A queue row still held once the queue has emptied is the
+            // song that just started, not a song to queue again.
+            && !track.from_queue
+        {
             app.actions.push(Action::InsertInQueue {
                 items: track.items.clone(),
                 position: 0,
@@ -509,7 +523,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         );
         let move_slot = reorderable
             .then(|| {
-                egui::DragAndDrop::payload::<DragTrack>(ui.ctx())?;
+                let held = egui::DragAndDrop::payload::<DragTrack>(ui.ctx())?;
+                // A queue row that carries no place to move from is a
+                // Next up row, or one picked up while another device was
+                // playing. It cannot move, and inserting it would queue a
+                // second copy of its song, so it gets no slot.
+                if held.from_queue && held.from.is_none() {
+                    return None;
+                }
                 if !ui.rect_contains_pointer(section_rect) {
                     return None;
                 }
@@ -521,6 +542,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 (row >= 0.0).then(|| (row.round() as usize).min(queued_len))
             })
             .flatten();
+        warm_queue_covers(ui, app, 0, queued_len, row_height + gap, compact);
         widgets::virtual_rows(ui, queued_len, row_height + gap, |ui, index| {
             let width = ui.available_width();
             let shift = ui.ctx().animate_value_with_time(
@@ -593,6 +615,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
             palette.text,
         );
         ui.add_space(4.0);
+        let unqueued = queue_len - queued_len;
+        warm_queue_covers(ui, app, queued_len, unqueued, row_height, compact);
         widgets::virtual_rows(ui, queue_len - queued_len, row_height, |ui, index| {
             queue_row(app, ui, queued_len + index, compact, 0.0);
         });
@@ -691,6 +715,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
                 show_album: false,
                 added_at: entry.played_at.as_deref(),
                 added_by: None,
+                added_by_id: None,
                 show_added_by: false,
                 show_plays: false,
                 compact: true,
@@ -732,6 +757,22 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Fetches the covers of the queue's songs a little past those on screen,
+/// for the `count` rows from `first` on that one `virtual_rows` call lays out.
+fn warm_queue_covers(
+    ui: &egui::Ui,
+    app: &App,
+    first: usize,
+    count: usize,
+    row_height: f32,
+    compact: bool,
+) {
+    let songs = app.queue.get().map(|queue| queue.queue.as_slice());
+    widgets::warm_row_covers(ui, app, count, row_height, compact, |index| {
+        songs?.get(first + index)
+    });
+}
+
 /// One row of the queue, numbered and indexed by its place in the whole
 /// queue, whichever section it sits in. `shift` parts rows around the slot
 /// a dragged row would land in, in the "Playing next" section only.
@@ -756,6 +797,7 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
             show_album: !compact,
             added_at: None,
             added_by: None,
+            added_by_id: None,
             show_added_by: false,
             show_plays: false,
             compact,
