@@ -1006,6 +1006,8 @@ pub enum Command {
     },
     /// The words of a track, from LRCLIB.
     Lyrics(Box<LyricsRequest>),
+    /// Who made the track with this URI, from the session.
+    Credits(String),
     /// The account's playlist tree, folders and all, from the session.
     Rootlist,
     /// Internal: a rootlist read completed for this signed-in session.
@@ -1248,6 +1250,11 @@ pub enum Event {
     Lyrics {
         uri: String,
         result: Result<Option<crate::lyrics::Lyrics>, String>,
+    },
+    /// Who made the track `uri`, or why that could not be read.
+    Credits {
+        uri: String,
+        result: Result<session_reads::Credits, String>,
     },
     /// The account's playlist tree, folders and all, and which of its
     /// playlists take songs from this account.
@@ -3256,6 +3263,7 @@ impl Worker {
                     });
                 }
                 Command::Lyrics(request) => self.fetch_lyrics(*request),
+                Command::Credits(uri) => self.fetch_credits(uri),
                 Command::Rootlist => self.fetch_rootlist(),
                 Command::RootlistFinished { generation, result } => {
                     self.on_rootlist_finished(generation, result);
@@ -5519,6 +5527,31 @@ impl Worker {
                 uri: request.uri,
                 result,
             });
+            waker.wake();
+        });
+    }
+
+    fn fetch_credits(&self, uri: String) {
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        let engine = self.engine.clone();
+        tokio::spawn(async move {
+            let read = async {
+                let engine = engine.ok_or("Credits need playback enabled.")?;
+                let id = crate::util::uri_id(&uri).ok_or("Not a Spotify song.")?;
+                tokio::time::timeout(
+                    Duration::from_secs(15),
+                    session_reads::credits(engine.session(), id),
+                )
+                .await
+                .map_err(|_| "Spotify took too long to answer.".to_string())?
+                .map_err(|error| error.to_string())
+            };
+            let result: Result<_, String> = read.await;
+            if let Err(error) = &result {
+                log::info!("credits of {uri} unavailable: {error}");
+            }
+            let _ = events.send(Event::Credits { uri, result });
             waker.wake();
         });
     }
