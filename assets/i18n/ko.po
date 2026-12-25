@@ -3890,6 +3890,10 @@ msgstr "다시 시작하여 업데이트"
 msgid "Preparing to restart…"
 msgstr "다시 시작 준비 중…"
 
+#: src/ui/update.rs
+msgid "Install and restart"
+msgstr "설치 후 다시 시작"
+
 #: src/ui/update.rs:200 src/ui/update.rs:204
 msgid "Download from GitHub"
 msgstr "GitHub에서 다운로드"
@@ -3945,6 +3949,11 @@ msgid ""
 msgstr ""
 "Flatpak 번들로 설치되었습니다. 새 번들을 내려받은 다음 이 명령으로 설치하세"
 "요:"
+
+#. Translators: shown on Windows above the button "Install and restart".
+#: src/ui/update.rs
+msgid "This copy can't update itself. Vaultify installs the new version for your Windows account and restarts with it. Music playing on this computer stops. After that, open Vaultify from the Start menu: shortcuts to this copy still open the old version."
+msgstr "이 사본은 스스로 업데이트할 수 없습니다. Vaultify가 Windows 계정에 새 버전을 설치하고 새 버전으로 다시 시작합니다. 이 컴퓨터에서 재생 중인 음악은 멈춥니다. 이후에는 시작 메뉴에서 Vaultify를 여세요. 이 사본의 바로 가기는 계속 이전 버전을 엽니다."
 
 #: src/ui/winamp/equalizer.rs:59
 msgid "Roll the equalizer up"

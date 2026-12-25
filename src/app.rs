@@ -3572,6 +3572,9 @@ impl App {
                         Err(error) => crate::updates::DownloadState::Failed(error),
                     };
                 }
+                Event::UpdateSettingUp => {
+                    self.update_download = crate::updates::DownloadState::Installing;
+                }
                 Event::UpdateInstalling(result) => match result {
                     Ok(()) => self.actions.push(Action::Quit),
                     Err(error) => {
@@ -15471,9 +15474,17 @@ impl App {
                         received: 0,
                         total: 0,
                     };
-                    self.backend.send(Command::DownloadUpdate {
-                        release,
-                        source: self.update_source.clone(),
+                    let sets_up = matches!(
+                        &self.update_support,
+                        Some(Err(notice)) if notice.route == Some(crate::updates::Route::Setup)
+                    );
+                    self.backend.send(if sets_up {
+                        Command::SetUpUpdate { release }
+                    } else {
+                        Command::DownloadUpdate {
+                            release,
+                            source: self.update_source.clone(),
+                        }
                     });
                 }
             }

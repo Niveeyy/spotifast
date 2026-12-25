@@ -931,6 +931,11 @@ pub enum Command {
         manual: bool,
         source: crate::updates::Source,
     },
+    /// Installs the release's Windows package from a copy that can't
+    /// replace itself ([`crate::updates::setup`]).
+    SetUpUpdate {
+        release: crate::updates::Release,
+    },
     DownloadUpdate {
         release: crate::updates::Release,
         source: crate::updates::Source,
@@ -1101,6 +1106,8 @@ pub enum Event {
         total: u64,
     },
     UpdateDownloaded(Result<Box<crate::updates::Prepared>, String>),
+    /// The Windows package is checked and now being installed.
+    UpdateSettingUp,
     UpdateInstalling(Result<(), String>),
     PlaylistCoverChecked {
         id: String,
@@ -2957,6 +2964,28 @@ impl Worker {
                 Command::ActivateReceiver(receiver) => self.activate_receiver(*receiver),
                 Command::CheckForUpdates { manual, source } => {
                     self.check_for_updates(manual, source)
+                }
+                Command::SetUpUpdate { release } => {
+                    let proxy = self.engine_config.proxy.clone();
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let result = crate::updates::setup::install(
+                            &proxy,
+                            &release.version,
+                            |received, total| {
+                                let _ = events.send(Event::UpdateProgress { received, total });
+                                waker.wake();
+                            },
+                            || {
+                                let _ = events.send(Event::UpdateSettingUp);
+                                waker.wake();
+                            },
+                        )
+                        .map_err(|error| format!("{error:#}"));
+                        let _ = events.send(Event::UpdateInstalling(result));
+                        waker.wake();
+                    });
                 }
                 Command::DownloadUpdate { release, source } => {
                     let proxy = self.engine_config.proxy.clone();

@@ -10,7 +10,8 @@
 //! AppImage someone else owns) still hears about each release, once its
 //! signed `checksums.txt` verifies ([`Updater::verify`]). The update window
 //! then says how it was installed and shows the command that updates it,
-//! with a Copy button ([`Notice`]); Spotifast never runs it.
+//! with a Copy button ([`Notice`]); Spotifast never runs it. A Windows copy
+//! that nothing installed offers to install the release instead ([`setup`]).
 
 //!
 //! A copy that can replace itself updates on its own, by fastframe-update's
@@ -19,6 +20,8 @@
 //! internet) and installs at the next start, before the window opens,
 //! unless the person turned **Update automatically** off or went back to an
 //! older version on purpose. Restart to update still installs it at once.
+
+pub mod setup;
 
 pub use fastframe_update::policy::{self, Offer};
 pub use fastframe_update::{
@@ -187,6 +190,9 @@ pub enum Route {
     /// The release's Flatpak bundle: no Flatpak remote publishes Spotifast
     /// yet, so `flatpak update` would find nothing.
     FlatpakBundle { download: String, command: String },
+    /// A Windows copy that nothing installed: the app installs the release's
+    /// Windows Installer package for this user when asked ([`setup`]).
+    Setup,
 }
 
 /// Where a package with no repository to upgrade from came from.
@@ -205,6 +211,7 @@ impl Route {
             Self::Managed { command, .. } => command.as_deref(),
             Self::Repository { .. } => Some(INSTALLER),
             Self::FlatpakBundle { command, .. } => Some(command),
+            Self::Setup => None,
         }
     }
 
@@ -212,7 +219,7 @@ impl Route {
     pub fn download(&self) -> Option<&str> {
         match self {
             Self::FlatpakBundle { download, .. } => Some(download),
-            Self::Managed { .. } | Self::Repository { .. } => None,
+            Self::Managed { .. } | Self::Repository { .. } | Self::Setup => None,
         }
     }
 }
@@ -223,9 +230,31 @@ impl Route {
 /// is the check's failure.
 pub fn support(updater: &Updater, release: &Release) -> anyhow::Result<Support> {
     let verified = updater.verify(release)?;
-    Ok(updater
-        .installable(&verified)
-        .map_err(|reason| notice(updater, &reason, &release.version)))
+    Ok(updater.installable(&verified).map_err(|reason| {
+        let mut notice = notice(updater, &reason, &release.version);
+        if cfg!(windows)
+            && updater.source().is_github()
+            && offers_setup(&reason, &release.version, std::env::consts::ARCH, |name| {
+                verified.lists(name)
+            })
+            && setup::leaves_this_copy_alone()
+        {
+            notice.route = Some(Route::Setup);
+        }
+        notice
+    }))
+}
+
+/// Whether a Windows copy refused for `reason` can install `version`'s
+/// package instead: nothing installed the copy, and the release signs one.
+fn offers_setup(
+    reason: &Unsupported,
+    version: &str,
+    arch: &str,
+    signed: impl Fn(&str) -> bool,
+) -> bool {
+    *reason == Unsupported::NotPortable
+        && setup::package_name(version, arch).is_some_and(|name| signed(&name))
 }
 
 /// The notice for a copy that can't install `version`, for `reason`.
@@ -798,5 +827,16 @@ mod tests {
             shell_path(Path::new("/home/an'a/D/a.deb"), None),
             r"'/home/an'\''a/D/a.deb'"
         );
+    }
+
+    #[test]
+    fn a_copy_nothing_installed_is_offered_the_signed_package() {
+        let signed = |name: &str| name == "spotifast-v1.2.3-x86_64-pc-windows-msvc.msi";
+        let offers = |reason, version, arch| offers_setup(&reason, version, arch, signed);
+        assert!(offers(Unsupported::NotPortable, "1.2.3", "x86_64"));
+        assert!(!offers(Unsupported::NotPortable, "1.2.4", "x86_64"));
+        assert!(!offers(Unsupported::NotPortable, "1.2.3", "aarch64"));
+        assert!(!offers(Unsupported::Cargo, "1.2.3", "x86_64"));
+        assert!(!offers(Unsupported::MissingAsset, "1.2.3", "x86_64"));
     }
 }

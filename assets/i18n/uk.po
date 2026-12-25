@@ -3987,6 +3987,10 @@ msgstr "Перезапустити й оновити"
 msgid "Preparing to restart…"
 msgstr "Підготовка до перезапуску…"
 
+#: src/ui/update.rs
+msgid "Install and restart"
+msgstr "Установити й перезапустити"
+
 #: src/ui/update.rs:200 src/ui/update.rs:204
 msgid "Download from GitHub"
 msgstr "Завантажити з GitHub"
@@ -4043,6 +4047,11 @@ msgid ""
 msgstr ""
 "Встановлено з пакета Flatpak. Завантажте новий, а потім установіть його цією "
 "командою:"
+
+#. Translators: shown on Windows above the button "Install and restart".
+#: src/ui/update.rs
+msgid "This copy can't update itself. Vaultify installs the new version for your Windows account and restarts with it. Music playing on this computer stops. After that, open Vaultify from the Start menu: shortcuts to this copy still open the old version."
+msgstr "Ця копія не може оновитися сама. Vaultify встановить нову версію для вашого облікового запису Windows і перезапуститься з нею. Музика, що відтворюється на цьому комп’ютері, зупиниться. Після цього відкривайте Vaultify з меню «Пуск»: ярлики цієї копії й надалі відкривають стару версію."
 
 #: src/ui/winamp/equalizer.rs:59
 msgid "Roll the equalizer up"

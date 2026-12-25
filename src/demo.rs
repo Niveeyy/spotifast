@@ -1627,7 +1627,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             // The update window of a copy that can't update itself, for
             // each way Spotifast is installed.
             "update-aur" | "update-homebrew" | "update-apt" | "update-copr" | "update-nixos"
-            | "update-deb" | "update-flatpak" | "update-appimage" => {
+            | "update-deb" | "update-flatpak" | "update-appimage" | "update-setup" => {
                 use crate::updates::{Manager, Notice, Origin, Route};
                 let version = "0.18.0";
                 let file = |name: &str| {
@@ -1660,6 +1660,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                             "flatpak install --user ~/Downloads/spotifast-v0.18.0-x86_64.flatpak"
                                 .into(),
                     }),
+                    "update-setup" => Some(Route::Setup),
                     _ => None,
                 };
                 let reason = if route.is_none() {
