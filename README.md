@@ -62,6 +62,7 @@ Albums only look right if your files are tagged properly. You can edit the tags 
 | **Cover** | Add the album art and save it into the file |
 
 Files without an album tag stay single songs. If a song is already in a Spotify playlist, changing its tags can break the match, so you may need to add it to the playlist again.
+
 ---
 
 ## 🎨 The whole app takes on the cover
@@ -77,6 +78,46 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🖱️ Cleaner hover states and tidier long titles
 - 🔄 In-app updates from this fork’s signed releases
 - 🎵 Plays MP3, FLAC and M4A/MP4
+
+---
+
+## 📋 What changed and what’s next
+
+As of 25 December 2026.
+
+### ✅ Released
+
+| Version | What changed |
+| --- | --- |
+| [0.18.102](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.102) | New name: Vaultify. Magenta login screen, credit to the original in the app, first experimental Linux build |
+| [0.18.101](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.101) | Fork label in Settings, released to test automatic updates |
+| [0.18.100](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.100) | Local albums, local music on artist pages, cover gradient, new interface font, Windows installer and updates from this fork |
+| [fork-v0.1](https://github.com/Niveeyy/spotifast/releases/tag/fork-v0.1) | Local files play inside your playlists, alongside Spotify Soloist |
+
+**Fixed since the first version:**
+
+- The volume no longer resets when switching between local and streamed songs.
+- Automatic updates come from this fork, so the original app no longer replaces it.
+
+### 📦 Done, coming with the next release
+
+- **Links:** help and download links in the app lead to this fork instead of the original app ([#4](https://github.com/Niveeyy/spotifast/pull/4)).
+- **Translations:** the fork credit is available in every language the app supports ([#3](https://github.com/Niveeyy/spotifast/pull/3)).
+- **Safer releases:** a release only goes out once all its checks pass and the Linux app has been started successfully ([#1](https://github.com/Niveeyy/spotifast/pull/1)).
+- **macOS build:** it builds now, but nobody has opened it on a Mac yet, so there is no download ([#2](https://github.com/Niveeyy/spotifast/pull/2)).
+
+### 🚧 In progress
+
+- **New layout:** tabs at the top instead of the sidebar, a new Home, a floating player bar and proper support for vertical monitors. The cover gradient stays ([#6](https://github.com/Niveeyy/spotifast/pull/6)).
+- **New logo:** a V made of music bars replaces the original app’s green play icon ([#8](https://github.com/Niveeyy/spotifast/pull/8)).
+- **Shuffle:** remembered separately for each playlist and album.
+- **macOS fixes:** run the tests on a Mac, and stop a sidebar heading from disappearing there when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
+
+### 🗓️ Planned
+
+- **Updates from the original:** bring in the newer changes from [crmne/spotifast](https://github.com/crmne/spotifast).
+- **New layout, next part:** the album page and search.
+- **Visualizer:** the option to turn off the one in the player bar will always be there for local files. Right now it can be missing until you have streamed a song.
 
 ---
 

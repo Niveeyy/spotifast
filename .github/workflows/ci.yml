@@ -6,6 +6,14 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+  # release.yml runs these checks on the tagged commit and publishes only
+  # when they pass.
+  workflow_call:
+    inputs:
+      release:
+        description: Check everything a release ships, whatever the last push changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +89,7 @@ jobs:
           --event "${{ github.event_name }}"
           --pr "${{ github.event.pull_request.number }}"
           --before "${{ github.event.before }}" --after "${{ github.sha }}"
+          ${{ inputs.release && '--release' || '' }}
 
   quality:
     name: quality
@@ -130,9 +139,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CMAKE_GENERATOR: Ninja
-      # mbx has no download for Intel Macs, where plain cargo builds instead,
-      # without a cache.
-      BUILD: ${{ startsWith(matrix.os, 'macos') && 'cargo' || 'mbx' }}
     # A cold mbx cache on Windows (projectM through cmake) needs about 30
     # minutes before the action saves the cache; warm runs take far less.
     # The arm64 runner has four cores and needs longer from cold.
@@ -174,29 +180,38 @@ jobs:
       # from that cache. msvc-dev-cmd sets VCToolsVersion, which puts the
       # compiler version in the key on Windows and nothing elsewhere.
       - uses: jdx/mr-boxington-action@v1
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' || runner.arch != 'X64'
         with:
           cache-generation: test-v1${{ env.VCToolsVersion && format('-msvc-{0}', env.VCToolsVersion) || '' }}
+      # mbx has no release for Intel Macs, so the mbx commands below run plain
+      # Cargo there, without its cache.
+      - name: Cargo in place of mbx
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mbx-shim"
+          printf '#!/bin/sh\nexec cargo "$@"\n' > "$RUNNER_TEMP/mbx-shim/mbx"
+          chmod +x "$RUNNER_TEMP/mbx-shim/mbx"
+          echo "$RUNNER_TEMP/mbx-shim" >> "$GITHUB_PATH"
       # The demo feature carries the headless render test that lays out every
       # page, panel, and dialog without a display.
       - name: Tests (default features)
-        run: ${{ env.BUILD }} test --locked --all-targets
+        run: mbx test --locked --all-targets
       - name: Tests (all features)
-        run: ${{ env.BUILD }} test --locked --all-targets --all-features
+        run: mbx test --locked --all-targets --all-features
       - name: Native credential store (dummy grants)
         if: runner.os == 'Windows' || runner.os == 'macOS'
         # Switching feature sets can relink the test binary on a cold runner.
         timeout-minutes: 5
-        run: ${{ env.BUILD }} test --locked --lib credentials::tests::native_store_round_trip -- --ignored --exact
+        run: mbx test --locked --lib credentials::tests::native_store_round_trip -- --ignored --exact
       - name: Documentation tests
-        run: ${{ env.BUILD }} test --locked --all-features --doc
+        run: mbx test --locked --all-features --doc
       # A build can pass while importing Microsoft's C++ runtime, then fail on
       # a clean user's machine. Inspect the executable CI actually produced.
       - name: Standalone Windows runtime
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ${{ env.BUILD }} build --locked
+          mbx build --locked
           $imports = & dumpbin /dependents target\debug\spotifast.exe | Out-String
           $runtime = $imports | Select-String -Pattern 'MSVCP[0-9_]*\.dll|VCRUNTIME[0-9_]*\.dll'
           if ($runtime) { throw "Spotifast imports an MSVC runtime:`n$runtime" }
@@ -255,7 +270,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          ${{ env.BUILD }} build --locked
+          mbx build --locked
           version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
           app="$RUNNER_TEMP/spotifast-bundle-check/Spotifast.app"
           bash packaging/macos/bundle.sh target/debug/spotifast "$app" "$version"
