@@ -486,9 +486,9 @@ fn page(title: &str, heading: &str, body: &str, accent: &str) -> String {
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title>\
 <style>:root{{color-scheme:dark}}body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1114;color:#e8eaed;font-family:Inter,system-ui,sans-serif}}\
 main{{max-width:28rem;padding:2.5rem;border-radius:1.25rem;background:#181b20;box-shadow:0 20px 60px rgba(0,0,0,.5);text-align:center}}\
-.mark{{width:64px;height:64px;border-radius:50%;background:{accent};display:grid;place-items:center;margin:0 auto 1.25rem}}\
-.mark svg{{width:30px;height:30px;fill:#0f1114}}h1{{font-size:1.4rem;margin:.25rem 0 .5rem}}p{{color:#a5adba;line-height:1.5;margin:0}}</style>\
-<main><div class=\"mark\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/></svg></div>\
+.mark{{width:64px;height:64px;border-radius:24%;background:{accent};display:grid;place-items:center;margin:0 auto 1.25rem}}\
+.mark svg{{width:64px;height:64px;fill:#fff}}h1{{font-size:1.4rem;margin:.25rem 0 .5rem}}p{{color:#a5adba;line-height:1.5;margin:0}}</style>\
+<main><div class=\"mark\"><svg viewBox=\"0 0 128 128\"><path d=\"M21 34a7 7 0 0 1 14 0v20a7 7 0 0 1-14 0zM39 50a7 7 0 0 1 14 0v25a7 7 0 0 1-14 0zM57 69a7 7 0 0 1 14 0v27a7 7 0 0 1-14 0zM75 50a7 7 0 0 1 14 0v25a7 7 0 0 1-14 0zM93 34a7 7 0 0 1 14 0v20a7 7 0 0 1-14 0z\"/></svg></div>\
 <h1>{heading}</h1><p>{body}</p></main><script>setTimeout(function(){{window.close()}},1500)</script></html>"
     )
 }
@@ -498,7 +498,7 @@ fn success_page() -> String {
         "Signed in to Vaultify",
         "You're signed in",
         "You can close this tab and go back to Vaultify.",
-        "#1ed760",
+        "linear-gradient(142deg,#f0149a,#8d0a72 42%,#22051f 78%,#08040a)",
     )
 }
 

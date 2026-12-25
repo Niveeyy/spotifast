@@ -1125,7 +1125,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                 }
             }
             // The buttons come first; the heading takes the space left,
-            // a little smaller where a translation runs long, and gives way
+            // a little smaller where a translation runs long, then cut short
+            // (macOS's Futura is wider than the bundled font), and gives way
             // to them in the narrowest sidebar, where the icon still names
             // the section.
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -1138,7 +1139,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                         .x
                         <= room
                 });
-                if let Some(size) = fits {
+                if let Some(size) = fits.or((room >= 48.0).then_some(13.0)) {
                     theme::text(ui, heading, theme::bold(size), palette.text);
                 }
             });

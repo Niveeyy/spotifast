@@ -591,6 +591,10 @@ pending commands and forgets the account's restricted-device state. The
 playback session must belong to the verified Web API account before it can
 control another device.
 
+A collection with Shuffle off, started on a device still shuffling the last
+one, sends shuffle off before the start in the same way. A refusal there never
+stops the start.
+
 A Sonos is recognised by its receiver endpoint (`/spotifyzc` on port 1400)
 and is offered in the picker from the network even while Spotify does not list
 it. Its receiver asks for an OAuth authorization code instead of the librespot

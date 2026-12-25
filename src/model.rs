@@ -1218,7 +1218,14 @@ pub enum Action {
     ToggleMute,
     ToggleShuffle,
     CycleRepeat,
+    /// Shuffle for what is playing.
     SetShuffle(bool),
+    /// Shuffle for one playlist, album or other context, playing or not. An
+    /// empty URI means songs that play from no context.
+    SetContextShuffle {
+        uri: String,
+        shuffle: bool,
+    },
     SetRepeat(crate::player::RepeatMode),
     AddToQueue {
         uri: String,

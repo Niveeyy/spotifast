@@ -225,6 +225,10 @@ no raw network address, adds no
 background request, and is cleared on sign-out. Older session files without
 it remain readable.
 
+Playlists, albums and other collections with Shuffle on are kept in
+`session.json` by their Spotify URIs, the last 1000 chosen. An older session
+file's single Shuffle mode is kept for the collection it was playing.
+
 The last good playlist folder tree is kept in `session.json`, scoped to the
 account that supplied it. This keeps folders visible when local playback is
 temporarily unavailable. Live session data is still required for edit grants.
@@ -528,6 +532,10 @@ lyrics, with words or without, at the window's own size.
 demo mode never reads or changes the real login entry.
 `rtl` gives the first songs of `playlist:pl1` invented Hebrew and Arabic
 titles, some mixed with English, numbers, and brackets.
+`local-playlist`, `local-album` and `local-artist` fill the demo with an
+invented local files folder and open a playlist, an album and an artist page
+that show its songs. The README's pictures are made from them by
+`.github/scripts/readme-screenshots.py`.
 `collection-loading` keeps known collection metadata and placeholder artwork
 visible while replacing the page content, with unfinished controls disabled.
 `home-loading` shows Home while its shelves are still loading.
@@ -713,8 +721,8 @@ or hook. A package uninstall removes the shared integration assets; your user
 configuration remains, like the rest of your preferences.
 
 For a manual installation, the repository includes an
-[Omarchy template](https://github.com/crmne/spotifast/blob/main/contrib/omarchy/spotifast.json.tpl)
-and a [theme-change hook](https://github.com/crmne/spotifast/blob/main/contrib/omarchy/spotifast-theme).
+[Omarchy template](https://github.com/Niveeyy/spotifast/blob/main/contrib/omarchy/spotifast.json.tpl)
+and a [theme-change hook](https://github.com/Niveeyy/spotifast/blob/main/contrib/omarchy/spotifast-theme).
 Omarchy resolves its light/dark mode and colors through its
 [template system](https://omarchy.org/manual/making-your-own-theme/).
 The hook copies the result atomically into `themes/omarchy.json`, then asks a

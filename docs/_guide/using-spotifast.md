@@ -164,7 +164,10 @@ the option is disabled when controlling another device. **Add to queue** puts
 songs after those already queued. See [The Queue's Rules](/queue/).
 
 The **Shuffle** button beside **Play** selects the playback order without
-starting the playlist. Select Shuffle first, then press **Play**.
+starting the playlist. Select Shuffle first, then press **Play**. Each
+playlist and album remembers its own choice, also after a restart: turning
+Shuffle on in one leaves it off in the others. The Shuffle button in the
+player bar changes it for what is playing.
 
 When you start a song from a sorted playlist or Liked Songs, it appears in
 the player bar straight away while playback connects. Sorting changes the
@@ -451,7 +454,7 @@ Spotifast never runs it for you:
 | AUR | `yay -Syu` (or `paru -Syu`) with the package you installed, such as `spotifast-bin` |
 | Homebrew | `brew upgrade --cask spotifast` |
 | Spotifast's package repository | `sudo apt update && sudo apt install --only-upgrade spotifast`, `sudo dnf upgrade --refresh spotifast` or `sudo zypper refresh && sudo zypper update spotifast` |
-| A downloaded DEB or RPM package, or the retired Fedora COPR | `curl -fsSL https://spotifast.rocks/install \| sh`, which adds the package repository and updates Spotifast from it |
+| A downloaded DEB or RPM package, or the retired Fedora COPR | The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) page, to download the new version by hand |
 | The release's Flatpak | `flatpak install --user` with the new bundle, after **Download from GitHub** |
 | Nix profile | `nix profile upgrade` with its element |
 | Cargo | `cargo install` with the crate, or with its repository address |

@@ -34,8 +34,9 @@ pub fn ui_family_faces() -> Option<&'static [UiFace; 4]> {
     FACES
         .get_or_init(|| {
             if cfg!(test) {
-                // Keep unit tests deterministic and fast across machines.
-                return find_ui_family(&["futura", "jost"]);
+                // Keep unit tests deterministic and fast across machines: every
+                // Mac has Futura, whose widths differ from the bundled Jost.
+                return None;
             }
             find_ui_family(&["futura", "jost"])
         })

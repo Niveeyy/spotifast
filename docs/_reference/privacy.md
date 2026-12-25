@@ -80,7 +80,7 @@ no analytics.
 
 ## Questions
 
-Ask on [GitHub](https://github.com/crmne/spotifast/issues).
+See the [contributing guide](https://github.com/Niveeyy/spotifast/blob/main/CONTRIBUTING.md).
 
 ## Optional Spotify Soloist
 
