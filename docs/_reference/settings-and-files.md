@@ -225,6 +225,10 @@ no raw network address, adds no
 background request, and is cleared on sign-out. Older session files without
 it remain readable.
 
+Playlists, albums and other collections with Shuffle on are kept in
+`session.json` by their Spotify URIs, the last 1000 chosen. An older session
+file's single Shuffle mode is kept for the collection it was playing.
+
 The last good playlist folder tree is kept in `session.json`, scoped to the
 account that supplied it. This keeps folders visible when local playback is
 temporarily unavailable. Live session data is still required for edit grants.

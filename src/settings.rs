@@ -1899,8 +1899,12 @@ pub struct SessionState {
     /// Last good playlist tree, scoped to the account that supplied it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rootlist: Option<CachedRootlist>,
-    /// Shuffle mode saved across contexts and restarts.
+    /// Shuffle mode of what was playing when the app closed.
     pub shuffle_on: bool,
+    /// Contexts left with Shuffle on, see `App::shuffled_contexts`. Absent in
+    /// sessions from when one mode covered everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shuffled_contexts: Option<Vec<String>>,
     /// Local repeat mode ("off", "context" or "track") saved across
     /// restarts. Sessions saved before it existed read as off.
     pub repeat: String,
@@ -1968,6 +1972,18 @@ impl SessionState {
             .unwrap_or_default()
     }
 
+    /// The contexts left with Shuffle on. A session from when one mode
+    /// covered everything keeps it for what was playing.
+    pub fn shuffled_contexts(&self) -> Vec<String> {
+        match &self.shuffled_contexts {
+            Some(contexts) => contexts.clone(),
+            None if self.shuffle_on => vec![crate::link::canonical_context_uri(
+                self.last_context.as_deref().unwrap_or_default(),
+            )],
+            None => Vec::new(),
+        }
+    }
+
     /// The session as its file holds it.
     pub fn encode(&self) -> Option<String> {
         serde_json::to_string(self)
@@ -1989,6 +2005,26 @@ impl SessionState {
 mod session_tests {
     use super::{CachedRootlist, SessionState, SoloistOnboarding};
     use crate::player::RootlistEntry;
+
+    /// The one Shuffle mode of an older session stays with what was playing;
+    /// newer sessions name every shuffled context.
+    #[test]
+    fn shuffled_contexts_survive_a_restart_and_an_upgrade() {
+        let old: SessionState =
+            serde_json::from_str(r#"{"shuffle_on":true,"last_context":"spotify:playlist:p"}"#)
+                .unwrap();
+        assert_eq!(old.shuffled_contexts(), ["spotify:playlist:p"]);
+        assert!(SessionState::default().shuffled_contexts().is_empty());
+
+        let new = SessionState {
+            shuffle_on: true,
+            last_context: Some("spotify:album:unsaved".into()),
+            shuffled_contexts: Some(vec!["spotify:playlist:p".into()]),
+            ..SessionState::default()
+        };
+        let read: SessionState = serde_json::from_str(&new.encode().unwrap()).unwrap();
+        assert_eq!(read.shuffled_contexts(), ["spotify:playlist:p"]);
+    }
 
     #[test]
     fn soloist_output_volume_restores_without_changing_old_sessions() {

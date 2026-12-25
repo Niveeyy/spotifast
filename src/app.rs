@@ -130,6 +130,9 @@ const QUEUE_STALE_RETRIES: u8 = 6;
 const QUEUE_ADD_DEBOUNCE: Duration = Duration::from_millis(1500);
 /// How many played contexts the sidebar's Recently played order keeps.
 const RECENT_CONTEXTS_KEPT: usize = 60;
+
+/// Contexts remembered with Shuffle on.
+const SHUFFLED_CONTEXTS_KEPT: usize = 1000;
 const CONTAINS_BATCH: usize = 40;
 
 pub struct RemoteSnapshot {
@@ -972,8 +975,12 @@ pub struct App {
     hybrid_local: HybridLocalState,
     /// Monotonic generation counter for hybrid Soloist <-> local handoffs.
     hybrid_gen: u64,
-    /// Requested shuffle mode, applied to every context until changed.
+    /// Shuffle mode of what is playing, or of what Play would resume.
     shuffle_wanted: bool,
+    /// Playlists, albums and other contexts left with Shuffle on, most
+    /// recently chosen first; the rest play in order. An empty URI stands
+    /// for songs that play from no context of their own.
+    shuffled_contexts: Vec<String>,
     /// The repeat mode saved by the last run, which the first local load
     /// starts with: the engine starts at off.
     repeat_wanted: RepeatMode,
@@ -1694,6 +1701,7 @@ impl App {
             },
             hybrid_gen: 0,
             shuffle_wanted: session.shuffle_on,
+            shuffled_contexts: session.shuffled_contexts(),
             repeat_wanted: RepeatMode::from_api(&session.repeat),
             shuffle_set_at: None,
             unavailable_at: Vec::new(),
@@ -2552,6 +2560,56 @@ impl App {
 
     pub fn playing_context_shuffle(&self) -> bool {
         self.shuffle_wanted
+    }
+
+    /// The context `shuffle_wanted` belongs to: the one playing or about to,
+    /// else the one Play would resume. Empty for songs without a context.
+    fn shuffle_context(&self) -> String {
+        let waiting = self
+            .liked_play_wait
+            .as_ref()
+            .and_then(|(request, _)| request.context_uri.clone());
+        let context = waiting
+            .or_else(|| self.playing_context_uri())
+            // A paused view reports no context, but is still the one playing.
+            .or_else(|| {
+                self.assumed_context
+                    .as_ref()
+                    .map(|assumed| assumed.uri.clone())
+            })
+            .or_else(|| self.resume_context.clone().filter(|_| self.resume_only()))
+            .unwrap_or_default();
+        crate::link::canonical_context_uri(&context)
+    }
+
+    /// Whether `context_uri` plays shuffled: the live mode for the context
+    /// playing, the remembered choice for any other.
+    pub fn context_shuffle(&self, context_uri: &str) -> bool {
+        let context = crate::link::canonical_context_uri(context_uri);
+        if context == self.shuffle_context() {
+            self.shuffle_wanted
+        } else {
+            self.shuffled_contexts.contains(&context)
+        }
+    }
+
+    fn remember_shuffle(&mut self, context_uri: &str, shuffle: bool) {
+        let context = crate::link::canonical_context_uri(context_uri);
+        self.shuffled_contexts.retain(|held| *held != context);
+        if shuffle {
+            self.shuffled_contexts.insert(0, context);
+            self.shuffled_contexts.truncate(SHUFFLED_CONTEXTS_KEPT);
+        }
+        self.session_dirty = true;
+    }
+
+    /// Takes on the shuffle mode of the context about to start.
+    fn adopt_shuffle(&mut self, context_uri: &str) {
+        let shuffle = self.context_shuffle(context_uri);
+        if shuffle != self.shuffle_wanted {
+            self.shuffle_wanted = shuffle;
+            self.session_dirty = true;
+        }
     }
 
     /// Current item for menus, using cached track details when available.
@@ -4786,7 +4844,7 @@ impl App {
         {
             let mut request = PlayRequest::tracks(vec![uri]);
             request.position_ms = position_ms;
-            self.play_request(request, false);
+            self.play_in_current_mode(request, false);
             return;
         }
         let same_uri = self.last_now_playing_uri.as_deref() == Some(now.uri.as_str());
@@ -8062,7 +8120,7 @@ impl App {
                 return;
             }
             let (uris, index) = cap_uris(&uris, index as u32);
-            self.play_request(PlayRequest::tracks(uris).starting_at_index(index), false);
+            self.play_in_current_mode(PlayRequest::tracks(uris).starting_at_index(index), false);
             return;
         }
         let local = matches!(self.target(), Target::Local);
@@ -11420,10 +11478,26 @@ impl App {
         }
     }
 
-    /// With `shuffle_first`, shuffle is turned on before playback starts,
+    /// Starts `request` with its context's own shuffle mode. With
+    /// `shuffle_first`, shuffle is turned on before playback starts,
     /// in one ordered exchange: two independent requests race, and shuffle
     /// sometimes lost.
     fn play_request(&mut self, request: PlayRequest, shuffle_first: bool) {
+        if self.soloist_waiting() && !self.soloist_recovering() {
+            return;
+        }
+        let context = request.context_uri.as_deref().unwrap_or_default();
+        if shuffle_first {
+            self.remember_shuffle(context, true);
+        } else {
+            self.adopt_shuffle(context);
+        }
+        self.play_in_current_mode(request, shuffle_first);
+    }
+
+    /// Starts `request` with the shuffle mode as it stands: for resuming,
+    /// and for a view, whose plain song list does not name its context.
+    fn play_in_current_mode(&mut self, request: PlayRequest, shuffle_first: bool) {
         if self.soloist_waiting() && !self.soloist_recovering() {
             return;
         }
@@ -11505,8 +11579,8 @@ impl App {
         if self.wait_for_liked_songs(&request, shuffle_first) {
             return;
         }
-        // Shuffle applies across contexts until disabled. A selected row still
-        // starts first; otherwise choose a random starting track.
+        // A selected row still starts first with shuffle on; otherwise choose
+        // a random starting track.
         let mut request = request;
         self.queue_shuffle_pending = None;
         if shuffle_first {
@@ -11662,8 +11736,20 @@ impl App {
                     self.toast(message);
                     return;
                 }
+                // A device keeps its shuffle mode from one play to the next,
+                // so the last context's has to be turned off again.
+                let device_shuffles = self.remote.as_mut().is_some_and(|remote| {
+                    std::mem::replace(&mut remote.state.shuffle_state, shuffle)
+                });
+                // A poll from before this start must not bring it back.
+                self.shuffle_set_at = Some(Instant::now());
                 if shuffle {
                     self.backend.api(ApiRequest::ShufflePlay {
+                        device_id,
+                        play: request,
+                    });
+                } else if device_shuffles {
+                    self.backend.api(ApiRequest::PlayInOrder {
                         device_id,
                         play: request,
                     });
@@ -12017,7 +12103,7 @@ impl App {
             .as_ref()
             .and(request.offset_uri.clone())
             .map(|uri| (uri, request.position_ms));
-        self.play_request(request, false);
+        self.play_in_current_mode(request, false);
         self.resume_load = expected;
     }
 
@@ -12345,7 +12431,9 @@ impl App {
         }
     }
 
+    /// Changes the shuffle mode of what is playing, and remembers it there.
     fn set_shuffle(&mut self, shuffle: bool) {
+        self.remember_shuffle(&self.shuffle_context(), shuffle);
         // A Shuffle Play still waiting for Liked Songs follows this newer
         // choice, which `shuffle_wanted` now holds, rather than turning
         // shuffle back on when it starts.
@@ -14432,6 +14520,7 @@ impl App {
                     | Action::ToggleShuffle
                     | Action::CycleRepeat
                     | Action::SetShuffle(_)
+                    | Action::SetContextShuffle { .. }
                     | Action::SetRepeat(_)
                     | Action::Transfer(_)
                     | Action::ActivateReceiver(_)
@@ -14632,6 +14721,7 @@ impl App {
                 RowContext::View {
                     uris, context_uri, ..
                 } => {
+                    self.adopt_shuffle(&context_uri);
                     // The header's Play names no song. With shuffle on it
                     // starts at a random row, as a whole context does in
                     // `shuffle_start`; a clicked row still plays first.
@@ -14672,7 +14762,7 @@ impl App {
                         self.cache_track_from_context(&context_uri, uri);
                     }
                     let request = PlayRequest::tracks(uris).starting_at_index(index);
-                    self.play_request(request, false);
+                    self.play_in_current_mode(request, false);
                     self.played_row = played;
                     self.note_recent_context(&context_uri);
                     self.assumed_context = Some(AssumedContext {
@@ -14789,6 +14879,14 @@ impl App {
                 self.set_shuffle(!shuffle);
             }
             Action::SetShuffle(shuffle) => self.set_shuffle(shuffle),
+            Action::SetContextShuffle { uri, shuffle } => {
+                if crate::link::canonical_context_uri(&uri) == self.shuffle_context() {
+                    self.set_shuffle(shuffle);
+                } else {
+                    // Something else is playing: leave its mode alone.
+                    self.remember_shuffle(&uri, shuffle);
+                }
+            }
             Action::CycleRepeat => {
                 let mode = self.now_playing().map(|now| now.repeat).unwrap_or_default();
                 self.set_repeat(mode.next());
@@ -17158,6 +17256,7 @@ impl App {
                     .map(|queue| queue.queue.iter().take(30).cloned().collect())
                     .unwrap_or_default(),
                 shuffle_on: self.shuffle_wanted,
+                shuffled_contexts: Some(self.shuffled_contexts.clone()),
                 repeat: self.local_repeat().api_name().into(),
                 sorts: self
                     .table_sorts
@@ -22115,6 +22214,49 @@ mod tests {
                 .len(),
             1
         );
+        app.backend.shutdown();
+        let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
+    }
+
+    #[test]
+    fn every_collections_shuffle_choice_survives_a_restart() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("shuffle-choices-session");
+        for uri in ["spotify:playlist:on", "spotify:playlist:off"] {
+            app.apply(
+                Action::SetContextShuffle {
+                    uri: uri.into(),
+                    shuffle: true,
+                },
+                &ctx,
+            );
+        }
+        app.apply(
+            Action::SetContextShuffle {
+                uri: "spotify:playlist:off".into(),
+                shuffle: false,
+            },
+            &ctx,
+        );
+        app.save_session();
+        app.flush_files();
+        app.backend.shutdown();
+
+        let dirs = app.dirs.clone();
+        let mut app = App::new(
+            &Waker::default(),
+            dirs,
+            Settings::default(),
+            AppOptions {
+                media_controls: false,
+                restore_sign_in: false,
+                tray: false,
+                autostart: false,
+            },
+        );
+        assert!(app.context_shuffle("spotify:playlist:on"));
+        assert!(!app.context_shuffle("spotify:playlist:off"));
+        assert!(!app.context_shuffle("spotify:album:new"));
         app.backend.shutdown();
         let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
     }
@@ -36209,7 +36351,7 @@ mod tests {
             "spotify:playlist:pl0",
             egui::pos2(87.0, 28.0),
         );
-        assert!(app.playing_context_shuffle());
+        assert!(app.context_shuffle("spotify:playlist:pl0"));
         assert!(app.remote.is_none(), "Shuffle must not start playback");
         assert!(app.backend.take_remote_play_requests().is_empty());
         assert!(
@@ -36285,12 +36427,7 @@ mod tests {
         app.shuffle_wanted = false;
         assert!(app.now_playing().is_none());
 
-        click_collection_action(
-            &ctx,
-            &mut app,
-            "spotify:playlist:pl0",
-            egui::pos2(87.0, 28.0),
-        );
+        app.apply(Action::SetShuffle(true), &ctx);
         assert!(app.playing_context_shuffle());
 
         draw_player_bar(&ctx, &mut app, Vec::new());
@@ -36345,12 +36482,8 @@ mod tests {
             .id = None;
         assert!(matches!(app.target(), Target::Remote(None)));
 
-        click_collection_action(
-            &ctx,
-            &mut app,
-            "spotify:playlist:pl0",
-            egui::pos2(87.0, 28.0),
-        );
+        let playing = app.playing_context_uri().expect("demo playing context");
+        click_collection_action(&ctx, &mut app, &playing, egui::pos2(87.0, 28.0));
         assert!(matches!(
             app.backend.take_remote_shuffle_requests().as_slice(),
             [ApiRequest::Remote {
@@ -36371,14 +36504,9 @@ mod tests {
         app.local_playback = LocalPlayback::Unavailable;
         app.selected_device = None;
         app.shuffle_wanted = false;
-        app.remote
-            .as_mut()
-            .unwrap()
-            .state
-            .device
-            .as_mut()
-            .unwrap()
-            .id = None;
+        let state = &mut app.remote.as_mut().unwrap().state;
+        state.shuffle_state = false;
+        state.device.as_mut().unwrap().id = None;
         assert!(matches!(app.target(), Target::Remote(None)));
 
         app.play_request(PlayRequest::context("spotify:playlist:pl0"), false);
@@ -36417,11 +36545,9 @@ mod tests {
         assert!(app.queued_play.is_none());
         assert!(matches!(
             app.backend.take_remote_play_requests().as_slice(),
-            [ApiRequest::Remote {
-                action: RemoteAction::Play,
+            [ApiRequest::PlayInOrder {
                 device_id: None,
-                play: Some(play),
-                ..
+                play,
             }] if play.context_uri.as_deref() == Some("spotify:playlist:pl0")
         ));
         app.backend.shutdown();
@@ -37527,42 +37653,114 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// Each collection keeps its own Shuffle choice: neither toggling it on
+    /// another page nor starting another collection changes it.
     #[test]
-    fn shuffle_toggle_on_another_collection_keeps_playing_context_until_play() {
+    fn every_collection_keeps_its_own_shuffle_choice() {
         let ctx = egui::Context::default();
         let mut app = headless_app();
         app.attach(&ctx);
         crate::demo::populate(&mut app);
-        app.shuffle_wanted = true;
-        let playing_context = app
+        let playing = app
             .playing_context_uri()
             .expect("demo is playing a collection");
-        let other_collection = "spotify:playlist:pl0";
-        assert_ne!(playing_context, other_collection);
-        app.open(Page::Playlist("pl0".into()));
+        let playlist = "spotify:playlist:pl0";
+        let album = "spotify:album:other";
+        assert_ne!(playing, playlist);
+        app.apply(Action::SetShuffle(true), &ctx);
+        app.backend.take_remote_shuffle_requests();
+        assert!(app.context_shuffle(&playing));
+        assert!(!app.context_shuffle(playlist), "off until chosen there");
 
-        click_collection_action(&ctx, &mut app, other_collection, egui::pos2(87.0, 28.0));
+        // The button on another page leaves what plays alone.
+        let toggle = egui::pos2(87.0, 28.0);
+        click_collection_action(&ctx, &mut app, playlist, toggle);
+        assert!(app.context_shuffle(playlist));
+        click_collection_action(&ctx, &mut app, playlist, toggle);
+        assert!(!app.context_shuffle(playlist));
+        assert!(app.playing_context_shuffle());
+        assert_eq!(app.playing_context_uri().as_deref(), Some(playing.as_str()));
+        assert!(app.backend.take_remote_play_requests().is_empty());
+        assert!(app.backend.take_remote_shuffle_requests().is_empty());
+
+        // The device still shuffles from before, so it is told to stop.
+        app.apply(play_context(album), &ctx);
         assert!(!app.playing_context_shuffle());
-        assert_eq!(
-            app.playing_context_uri().as_deref(),
-            Some(playing_context.as_str())
-        );
-        assert!(
-            app.backend.take_remote_play_requests().is_empty(),
-            "changing the global mode must not start the viewed collection"
-        );
-
-        click_collection_action(&ctx, &mut app, other_collection, egui::pos2(28.0, 28.0));
-        let requests = app.backend.take_remote_play_requests();
         assert!(matches!(
-            requests.as_slice(),
-            [ApiRequest::Remote {
-                action: RemoteAction::Play,
-                device_id: Some(device),
-                play: Some(play),
-                ..
-            }] if device == "remote1" && play.context_uri.as_deref() == Some(other_collection)
+            app.backend.take_remote_play_requests().as_slice(),
+            [ApiRequest::PlayInOrder { device_id: Some(device), play }]
+                if device == "remote1" && play.context_uri.as_deref() == Some(album)
         ));
+        // Turned on and off in the album, the first collection stays shuffled.
+        app.apply(Action::ToggleShuffle, &ctx);
+        app.apply(Action::ToggleShuffle, &ctx);
+        assert!(!app.context_shuffle(album));
+        assert!(app.context_shuffle(&playing));
+
+        app.apply(play_context(playlist), &ctx);
+        assert!(
+            matches!(
+                app.backend.take_remote_play_requests().as_slice(),
+                [ApiRequest::Remote {
+                    action: RemoteAction::Play,
+                    ..
+                }]
+            ),
+            "nothing to turn off"
+        );
+        app.apply(play_context(&playing), &ctx);
+        assert!(app.playing_context_shuffle());
+        assert!(matches!(
+            app.backend.take_remote_play_requests().as_slice(),
+            [ApiRequest::ShufflePlay { .. }]
+        ));
+        app.backend.shutdown();
+    }
+
+    fn play_context(uri: &str) -> Action {
+        Action::PlayContext {
+            uri: uri.into(),
+            offset_uri: None,
+            offset_index: None,
+        }
+    }
+
+    /// A sorted or filtered view plays as a plain song list, yet follows and
+    /// changes the choice of the playlist it shows.
+    #[test]
+    fn a_view_uses_the_shuffle_choice_of_its_collection() {
+        let ctx = egui::Context::default();
+        let mut app = headless_app();
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        let playlist = "spotify:playlist:pl0";
+        app.apply(
+            Action::SetContextShuffle {
+                uri: playlist.into(),
+                shuffle: true,
+            },
+            &ctx,
+        );
+        app.apply(
+            Action::PlayFromRow {
+                context: RowContext::View {
+                    uris: Arc::from(["spotify:track:a".into(), "spotify:track:b".into()]),
+                    context_uri: playlist.into(),
+                    editable_playlist: None,
+                },
+                uri: "spotify:track:a".into(),
+                index: 0,
+            },
+            &ctx,
+        );
+        assert!(app.playing_context_shuffle());
+        assert!(matches!(
+            app.backend.take_remote_play_requests().as_slice(),
+            [ApiRequest::ShufflePlay { .. }]
+        ));
+        app.apply(Action::SetShuffle(false), &ctx);
+        app.apply(play_context("spotify:album:other"), &ctx);
+        assert!(!app.context_shuffle(playlist));
         app.backend.shutdown();
     }
 
@@ -37880,7 +38078,7 @@ mod tests {
     fn shuffled_header_play_of_a_shown_view_starts_at_a_random_row() {
         let mut app = headless_app();
         app.backend.set_offline(true);
-        app.shuffle_wanted = true;
+        app.remember_shuffle("spotify:playlist:mix", true);
         let ctx = egui::Context::default();
         let uris: Arc<[String]> = (0..20)
             .map(|n| format!("spotify:track:t{n}"))
@@ -38218,7 +38416,13 @@ mod tests {
         );
         let context = "spotify:playlist:playlist";
         for shuffle in [false, true] {
-            app.shuffle_wanted = shuffle;
+            app.apply(
+                Action::SetContextShuffle {
+                    uri: context.into(),
+                    shuffle,
+                },
+                &egui::Context::default(),
+            );
             for request in [
                 PlayRequest::context(context).starting_at_uri("spotify:track:chosen"),
                 PlayRequest::context(context).starting_at_index(7),
