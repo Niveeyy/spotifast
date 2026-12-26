@@ -152,7 +152,7 @@ As of 26 December 2026.
 The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has builds for Linux and macOS. **They are experimental and have not been tried by hand.**
 
 - **Linux x64:** an AppImage and a `.tar.gz`. The automatic tests run on Linux.
-- **macOS:** from the next release on, a `.dmg` for Apple silicon and Intel. It is not notarized by Apple, so macOS blocks it at first. To open it anyway, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+- **macOS:** a `.dmg` for Apple silicon and Intel. It is not notarized by Apple, so macOS blocks it at first. To open it anyway, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ---
 
