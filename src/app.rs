@@ -38515,7 +38515,7 @@ mod tests {
         // Where the app follows the system's word on reaching the internet.
         app.follows_reachability = true;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".999.0").into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });
@@ -38622,7 +38622,7 @@ mod tests {
         app.settings.update_automatically = true;
         app.settings.check_for_updates = false;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".999.0").into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });

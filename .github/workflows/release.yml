@@ -226,7 +226,9 @@ jobs:
 
   publish:
     name: sign and publish
-    needs: [checks, windows-x64, linux-x64]
+    # All three systems or nothing: the release notes link every download. If
+    # GitHub had no Mac runner free, re-run the failed job and it goes on.
+    needs: [checks, windows-x64, linux-x64, macos]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -234,9 +236,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          # Windows and Linux only. This job does not wait for macOS, so the
-          # disk image would otherwise be released only when it finished first.
-          pattern: '*-x64'
           path: dist
           merge-multiple: true
       - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0

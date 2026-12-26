@@ -9,10 +9,11 @@ A change to Markdown, the site, or the repository's GitHub settings alone is
 tested on Linux only (the branding test reads the guide) and skips the Rust
 lints. A change to ci.yml or to this script is tested like code.
 
-A release is checked in full, whatever its last push changed, on the systems
-it ships for. It publishes no macOS app at the moment, so a macOS runner that
-never starts cannot hold it. Add MACOS to RELEASE when release.yml publishes
-one.
+A release is checked again on Linux and Windows, whatever its last push
+changed. Its macOS app is experimental, and the version change in Cargo.toml
+already ran the macOS tests, so the release does not spend another hour of a
+Mac runner on them. Add MACOS to RELEASE once the Mac app is no longer
+experimental.
 
 Usage: ci-scope.py --repo <owner/name> --event <name> [--pr <number>]
                    [--before <sha> --after <sha>] [--release]
