@@ -7,12 +7,12 @@
 <p align="center"><strong>Your streaming library and your own files, finally in one place.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Niveeyy/spotifast/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_%7C_Linux_x64-C2187A?style=for-the-badge" alt="Download for Windows and Linux x64"></a>
+  <a href="https://github.com/Niveeyy/spotifast/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_%7C_Linux_%7C_macOS-C2187A?style=for-the-badge" alt="Download for Windows, Linux and macOS"></a>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Built_with-Rust-orange" alt="Built with Rust">
-  <img src="https://img.shields.io/badge/Platform-Windows_%7C_Linux_(experimental)-blue" alt="Windows, and Linux as an experiment">
+  <img src="https://img.shields.io/badge/Platform-Windows_%7C_Linux_and_macOS_(experimental)-blue" alt="Windows, with Linux and macOS as experiments">
   <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="MIT license">
 </p>
 
@@ -83,6 +83,8 @@ A soft gradient based on the current album cover fills the entire window and fad
 
 - 🔊 Volume stays put when switching between local and streamed songs
 - 🔤 Futura as the interface font, with Jost as fallback
+- 🖥️ Tabs at the top, a floating player and a layout made for vertical monitors too
+- 🎤 A panel for the playing song, with its cover, lyrics and credits
 - 🖱️ Cleaner hover states and tidier long titles
 - 🔄 Updates come from this fork’s own signed releases
 - 🎵 Local files can be MP3, WAV, FLAC or M4A/MP4
@@ -91,7 +93,7 @@ A soft gradient based on the current album cover fills the entire window and fad
 
 ## 📋 What changed and what’s next
 
-As of 25 December 2026.
+As of 26 December 2026.
 
 ### ✅ Released
 
@@ -109,24 +111,31 @@ As of 25 December 2026.
 
 ### 📦 Done, coming with the next release
 
+**New:**
+
+- **New layout:** tabs at the top instead of the sidebar, a new Home, a floating player bar, redesigned album and search pages, and proper support for vertical monitors. `Ctrl+B` brings the sidebar back ([#6](https://github.com/Niveeyy/spotifast/pull/6), [#12](https://github.com/Niveeyy/spotifast/pull/12)).
+- **Your own artist profile:** a page for the music you make, with your name, picture and songs. WAV files work now too ([#17](https://github.com/Niveeyy/spotifast/pull/17)).
+- **Now playing panel:** cover, lyrics and credits of the current song, beside the page ([#13](https://github.com/Niveeyy/spotifast/pull/13)).
 - **New logo:** a V made of music bars replaces the original app’s green play icon ([#8](https://github.com/Niveeyy/spotifast/pull/8)).
 - **Shuffle:** remembered separately for each playlist and album ([#9](https://github.com/Niveeyy/spotifast/pull/9)).
 - **Updates on Windows:** a copy that can’t update itself, such as one you built yourself, now offers to install the new version from inside the app instead of only linking to GitHub ([#16](https://github.com/Niveeyy/spotifast/pull/16)).
+- **From the original app:** a sleep timer, quick search with `Ctrl+K`, word-by-word lyrics, Indonesian and Vietnamese, and many playback fixes from [crmne/spotifast](https://github.com/crmne/spotifast) ([#10](https://github.com/Niveeyy/spotifast/pull/10)).
+- **macOS download:** a first build for Apple silicon and Intel. It is experimental, and nobody has opened it on a Mac yet ([#2](https://github.com/Niveeyy/spotifast/pull/2)).
+
+**Fixed:**
+
+- **Visualizer:** with Soloist on, the option to turn off the one in the player bar is always there for local files. It used to be missing until you had streamed a song ([#15](https://github.com/Niveeyy/spotifast/pull/15)).
+- **Liked Songs:** songs liked in one go no longer show in the wrong order ([#14](https://github.com/Niveeyy/spotifast/pull/14)).
 - **Links:** help and download links in the app lead to this fork instead of the original app ([#4](https://github.com/Niveeyy/spotifast/pull/4)).
+- **Sidebar on German Macs:** the Library heading no longer disappears when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
 - **Translations:** the fork credit is available in every language the app supports ([#3](https://github.com/Niveeyy/spotifast/pull/3)).
 - **Safer releases:** a release only goes out once all its checks pass and the Linux app has been started successfully ([#1](https://github.com/Niveeyy/spotifast/pull/1)).
-- **macOS build:** it builds now, but nobody has opened it on a Mac yet, so there is no download ([#2](https://github.com/Niveeyy/spotifast/pull/2)).
-- **Visualizer:** with Soloist on, the option to turn off the one in the player bar is always there for local files. It used to be missing until you had streamed a song ([#15](https://github.com/Niveeyy/spotifast/pull/15)).
-- **Sidebar on German Macs:** the Library heading no longer disappears when it is too wide ([#7](https://github.com/Niveeyy/spotifast/pull/7)).
 
-### 🚧 In progress
+### 🗓️ Ideas for later
 
-- **New layout:** tabs at the top instead of the sidebar, a new Home, a floating player bar and proper support for vertical monitors. The cover gradient stays ([#6](https://github.com/Niveeyy/spotifast/pull/6)).
-- **Updates from the original:** playback fixes, a sleep timer, quick search with Ctrl+K and word-by-word lyrics from [crmne/spotifast](https://github.com/crmne/spotifast) ([#10](https://github.com/Niveeyy/spotifast/pull/10)).
-
-### 🗓️ Planned
-
-- **New layout, next part:** the album page and search.
+- **Full screen for vertical monitors:** a big cover with the lyrics below it.
+- **Monthly recap:** what you listened to most, local files included.
+- **Your own songs in Spotify playlists:** adding local files to a playlist from inside Vaultify. It is not clear yet whether this is possible.
 
 ---
 
@@ -140,7 +149,10 @@ As of 25 December 2026.
 
 ### Linux and macOS
 
-The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has an AppImage and a `.tar.gz` for Linux x64. Both are experimental. There is no macOS download yet.
+The [latest release](https://github.com/Niveeyy/spotifast/releases/latest) also has builds for Linux and macOS. **They are experimental and have not been tried by hand.**
+
+- **Linux x64:** an AppImage and a `.tar.gz`. The automatic tests run on Linux.
+- **macOS:** from the next release on, a `.dmg` for Apple silicon and Intel. It is not notarized by Apple, so macOS blocks it at first. To open it anyway, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ---
 
