@@ -230,7 +230,7 @@ librespot provides:
 - Local files that a playlist lists, played from the local files folder chosen
   in Settings and its subfolders. Spotify keeps only a local file's artist,
   album, title and length, so the player matches each `spotify:local:` entry
-  to the MP3, MP4, M4P or FLAC file whose tags and length give the same.
+  to the MP3, WAV, MP4, M4P or FLAC file whose tags and length give the same.
   Without an exact match it takes the one file that differs only in blanks
   around a name or by a second of length, and never picks between several.
   A file without a title goes by its file name. When nothing matches, the log

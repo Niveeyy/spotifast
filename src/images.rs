@@ -173,6 +173,15 @@ impl ArtLoader {
         self.inner.fetch(url).await
     }
 
+    /// Forgets which local files hold no cover, once the files have changed.
+    pub fn look_again_for_local_covers(&self) {
+        self.inner
+            .coverless
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+    }
+
     /// Whether `url` names a local file already read and found to hold no
     /// cover, so the placeholder shows without asking again.
     pub fn is_coverless(&self, url: &str) -> bool {

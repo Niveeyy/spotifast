@@ -1682,6 +1682,19 @@ pub fn context_menu_items(
             label: name.to_string(),
         });
     }
+    // An artist profile is only here: there is nothing to follow or share.
+    if let Some(id) = uri.strip_prefix(crate::artist_profile::URI_PREFIX) {
+        if menu_item(
+            ui,
+            &palette,
+            Some(Icon::Pencil),
+            &gettext(locale, "Edit profile"),
+        ) {
+            app.actions
+                .push(Action::EditArtistProfile(Some(id.to_string())));
+        }
+        return;
+    }
     let saved = app.is_saved(uri).unwrap_or(false);
     let (icon, text) = match (kind, saved) {
         ("artist", true) => (Icon::CircleX, pgettext(locale, "artist", "Unfollow")),

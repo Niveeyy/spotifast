@@ -145,6 +145,11 @@ impl AppDirs {
         self.config.join("skins")
     }
 
+    /// The pictures chosen for the listener's own artist profiles.
+    pub fn artist_pictures_dir(&self) -> PathBuf {
+        self.config.join("artist-pictures")
+    }
+
     /// MilkDrop presets, as `.milk` files, in folders or not, with any
     /// textures they use in a `textures` folder inside.
     pub fn milkdrop_dir(&self) -> PathBuf {
