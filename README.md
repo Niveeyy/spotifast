@@ -99,6 +99,7 @@ As of 26 December 2026.
 
 | Version | What changed |
 | --- | --- |
+| [1.0.0](https://github.com/Niveeyy/spotifast/releases/tag/v1.0.0) | New layout, your own artist profile, a panel for the playing song, a new logo, the changes from Spotifast 0.18.1 beta 3, and a first experimental Mac download. Details below |
 | [0.18.102](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.102) | New name: Vaultify. Magenta login screen, credit to the original in the app, first experimental Linux build |
 | [0.18.101](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.101) | Fork label in Settings, released to test automatic updates |
 | [0.18.100](https://github.com/Niveeyy/spotifast/releases/tag/v0.18.100) | Local albums, local music on artist pages, cover gradient, new interface font, Windows installer and updates from this fork |
@@ -109,7 +110,7 @@ As of 26 December 2026.
 - The volume no longer resets when switching between local and streamed songs.
 - Automatic updates come from this fork, so the original app no longer replaces it.
 
-### 📦 Done, coming with the next release
+### 📦 New in 1.0.0
 
 **New:**
 

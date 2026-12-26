@@ -51,8 +51,9 @@ publishes that file immediately instead of a generated PR-only summary.
 Verify the notes and their download links after the artifacts are published.
 
 The release workflow runs the main checks (`ci.yml`) on the tagged commit
-beside the builds, and publishes only when both pass. It checks the systems
-the release ships for, so not macOS while `release.yml` publishes no macOS app.
+beside the builds, and publishes only when both pass. It checks Linux
+and Windows. The macOS app is published as an experiment: the pull request that
+changes the version tests it, and the release waits only for its build.
 If a check fails for a reason outside the code, re-run the failed jobs of the
 release run and it continues to publishing. Otherwise fix the code and
 release a new version.

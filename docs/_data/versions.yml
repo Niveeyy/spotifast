@@ -1,7 +1,7 @@
-current: v0.18.102
+current: v1.0.0
 items:
-  - id: v0.18.102
-    title: v0.18.102
+  - id: v1.0.0
+    title: v1.0.0
     url: /download/
   - title: Changelog
     url: https://github.com/Niveeyy/spotifast/releases

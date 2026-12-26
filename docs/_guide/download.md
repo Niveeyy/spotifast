@@ -1,9 +1,9 @@
 ---
 title: Download
-description: Download Vaultify for Windows or Linux, with install instructions for each.
+description: Download Vaultify for Windows, Linux or macOS, with install instructions for each.
 nav_order: 1
 seo:
-  title: Download for Windows and Linux
+  title: Download for Windows, Linux and macOS
 ---
 
 Every download is on the [latest release](https://github.com/Niveeyy/spotifast/releases/latest) page.
@@ -54,7 +54,14 @@ or X11.
 
 ## macOS
 
-There is no macOS download yet.
+The Mac app is experimental: it is built automatically, and nobody has tried it
+on a Mac yet. It is made for both Apple silicon and Intel Macs.
+
+Download the file ending in `macos-universal.dmg` from the
+[latest release](https://github.com/Niveeyy/spotifast/releases/latest), open it
+and drag the app, still named `Spotifast`, to Applications. It is not notarized
+by Apple, so macOS blocks it the first time. To allow it, try to open it once,
+then choose **Open Anyway** under **System Settings > Privacy & Security**.
 
 ## Check a download
 
