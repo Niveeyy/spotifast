@@ -192,6 +192,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                     crate::ui::widgets::CopyFit::OneLine,
                                 );
                             }
+                            if notice.route == Some(Route::Setup) {
+                                action = Some((
+                                    gettext(locale, "Install and restart"),
+                                    Action::DownloadUpdate,
+                                ));
+                            }
                             // A package manager's copy reads the notes; one
                             // that needs a file, or says only why it can't
                             // update, downloads it from GitHub.
@@ -301,6 +307,11 @@ fn how(route: &Route, locale: Locale) -> Option<Cow<'static, str>> {
             locale,
             // Translators: a command to copy follows.
             "Installed from a Flatpak bundle. Download the new one, then install it with this command:",
+        ),
+        Route::Setup => gettext(
+            locale,
+            // Translators: shown on Windows above the button "Install and restart".
+            "This copy can't update itself. Vaultify installs the new version for your Windows account and restarts with it. Music playing on this computer stops. After that, open Vaultify from the Start menu: shortcuts to this copy still open the old version.",
         ),
     })
 }

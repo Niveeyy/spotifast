@@ -5,5 +5,8 @@
 mod entrypoint;
 
 fn main() -> eframe::Result<()> {
-    entrypoint::run()
+    let result = entrypoint::run();
+    // Nothing of this copy runs any more, so the one it installed can.
+    spotifast::updates::setup::start_next();
+    result
 }

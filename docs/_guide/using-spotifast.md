@@ -503,6 +503,13 @@ download leaves the running app alone, and a failed startup restores the
 previous installation. Updates keep your settings and sign-ins. On macOS,
 move Spotifast to Applications before updating it.
 
+A Windows copy that did not come from the installer or the portable zip,
+such as one you built yourself, can't replace itself. Its update window
+offers **Install and restart** instead: Spotifast downloads the release's
+installer, checks its signature, installs it for your Windows account and
+starts the installed copy, with the same settings and sign-ins. Open that
+one from the Start menu from then on; it updates itself.
+
 Package-managed installations update through their package manager,
 including Homebrew, Flatpak, apt, dnf, zypper, pacman, Nix, and Cargo. They still
 show the green update button when a new release is out, once Spotifast has
