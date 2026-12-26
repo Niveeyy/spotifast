@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Takes the README's screenshots from the demo, into docs/fork/.
+"""Takes sample screenshots from the demo, into target/demo-screenshots/.
 
     cargo build --features demo
     xvfb-run -a -s "-screen 0 3200x2000x24" python3 .github/scripts/readme-screenshots.py
 
-Run it again whenever the interface changes. Everything shown is invented: the
+The README shows pictures from the real app instead. Everything shown is invented: the
 demo supplies the music (src/demo/local_library.rs), and this script draws the
 covers and puts them in the demo's artwork cache, so it needs no network and
 no account. It needs Pillow, and a screen as large as the pictures; xvfb-run
@@ -90,7 +90,7 @@ def fill_cache(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--app", type=Path, default=ROOT / "target/debug/spotifast", help="a build with the demo feature")
-    parser.add_argument("--output", type=Path, default=ROOT / "docs/fork")
+    parser.add_argument("--output", type=Path, default=ROOT / "target/demo-screenshots")
     options = parser.parse_args()
     options.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as scratch:

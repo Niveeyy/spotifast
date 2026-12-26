@@ -546,7 +546,7 @@ titles, some mixed with English, numbers, and brackets.
 headings.
 `local-playlist`, `local-album` and `local-artist` fill the demo with an
 invented local files folder and open a playlist, an album and an artist page
-that show its songs. The README's pictures are made from them by
+that show its songs. Sample pictures are made from them by
 `.github/scripts/readme-screenshots.py`.
 `collection-loading` keeps known collection metadata and placeholder artwork
 visible while replacing the page content, with unfinished controls disabled.

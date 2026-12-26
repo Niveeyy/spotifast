@@ -17,10 +17,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/fork/main.png" alt="A playlist that mixes local files with streamed songs" width="900">
+  <img src="docs/fork/main.png" alt="A playlist with the tabs at the top and the floating player" width="900">
 </p>
 
-<p align="center"><sub>All screenshots show sample music with invented artists.</sub></p>
+<p align="center"><sub>Screenshots from the Windows app in German, with adjusted colours.</sub></p>
 
 > **Unofficial fork.** Vaultify is built on [crmne/spotifast](https://github.com/crmne/spotifast) and is not affiliated with it or with Spotify. The original app does not include the changes described here, so please don’t report problems with Vaultify there.
 
@@ -51,10 +51,6 @@ Make music yourself? Choose **New artist profile** on the Artists page and give 
 ### On the artist page, too
 
 Artist pages get their own **Local albums** and **Local songs** sections, right below the official releases.
-
-<p align="center">
-  <img src="docs/fork/artist.png" alt="Local albums and local songs on an artist page" width="900">
-</p>
 
 ### 🏷️ Tag your files first
 
@@ -88,6 +84,10 @@ A soft gradient based on the current album cover fills the entire window and fad
 - 🖱️ Cleaner hover states and tidier long titles
 - 🔄 Updates come from this fork’s own signed releases
 - 🎵 Local files can be MP3, WAV, FLAC or M4A/MP4
+
+<p align="center">
+  <img src="docs/fork/artist.png" alt="An artist page in an upright window" width="600">
+</p>
 
 ---
 
@@ -172,8 +172,6 @@ git clone https://github.com/Niveeyy/spotifast.git
 cd spotifast
 cargo build --release --no-default-features --features soloist-native-audio
 ```
-
-The screenshots above are made automatically from the app’s demo mode, with [one script](.github/scripts/readme-screenshots.py).
 
 ## ❤️ Credits and license
 
