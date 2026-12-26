@@ -28,7 +28,10 @@ pub use fastframe_update::{
     CHECK_INTERVAL, DownloadState, Installation, Kind, Manager, Prepared, Release, Source,
     Unsupported, Updater,
 };
-use fastframe_update::{MacConfig, ManagedUpdate, ReqwestTransport, UpdateConfig};
+use fastframe_update::{
+    MacConfig, ManagedUpdate, Request, ReqwestTransport, Response, Transport, UpdateConfig,
+};
+use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -37,6 +40,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Where the release files are.
 const DOWNLOADS: &str = "https://github.com/Niveeyy/spotifast/releases/download";
+
+/// The repository's pages under the name in [`CONFIG`], and under the name it
+/// is going to get ([`Renamed`]).
+const REPOSITORY: &str = "https://github.com/Niveeyy/spotifast/";
+const RENAMED_REPOSITORY: &str = "https://github.com/Niveeyy/Vaultify/";
+
+/// More release data than fastframe-update accepts, so it still refuses an
+/// answer that is too long.
+const RELEASE_DATA_LIMIT: u64 = 2 * 1024 * 1024;
 
 type UpdaterCache = Mutex<Option<(crate::settings::ProxyConfig, Updater)>>;
 static UPDATER: UpdaterCache = Mutex::new(None);
@@ -66,8 +78,35 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
 pub fn updater(proxy: &crate::settings::ProxyConfig) -> anyhow::Result<Updater> {
     cached_updater(&UPDATER, proxy, || {
         let builder = crate::http::blocking_builder(proxy).map_err(anyhow::Error::msg)?;
-        Ok(Updater::new(CONFIG, ReqwestTransport::new(builder)?))
+        Ok(Updater::new(
+            CONFIG,
+            Renamed(ReqwestTransport::new(builder)?),
+        ))
     })
+}
+
+/// Keeps updates working once the repository is renamed. GitHub redirects
+/// the old name, but its release data then gives the files' addresses under
+/// the new one, and fastframe-update refuses files outside
+/// [`UpdateConfig::repository`]. So the addresses in GitHub's answers get the
+/// old name back, which redirects to the same files. What is installed still
+/// has to match the signed `checksums.txt`.
+struct Renamed<T>(T);
+
+impl<T: Transport> Transport for Renamed<T> {
+    fn get(&self, request: &Request<'_>) -> anyhow::Result<Response> {
+        let mut response = self.0.get(request)?;
+        if response.status == 200 && request.url.starts_with("https://api.github.com/") {
+            let mut body = Vec::new();
+            response
+                .body
+                .take(RELEASE_DATA_LIMIT)
+                .read_to_end(&mut body)?;
+            let body = String::from_utf8(body)?.replace(RENAMED_REPOSITORY, REPOSITORY);
+            response.body = Box::new(std::io::Cursor::new(body));
+        }
+        Ok(response)
+    }
 }
 
 /// Rebuilds the updater on its next use after proxy settings are reapplied.
@@ -139,8 +178,8 @@ pub fn install_kept(automatic: bool, newest_run: Option<&str>, arguments: Vec<St
 /// and its handoff are checked against what was stored beside the app.
 struct NoNetwork;
 
-impl fastframe_update::Transport for NoNetwork {
-    fn get(&self, _: &fastframe_update::Request<'_>) -> anyhow::Result<fastframe_update::Response> {
+impl Transport for NoNetwork {
+    fn get(&self, _: &Request<'_>) -> anyhow::Result<Response> {
         anyhow::bail!("installing at start reads nothing from the network")
     }
 }
@@ -487,6 +526,61 @@ mod tests {
         cached_updater(&cache, &proxy, || panic!("replacement was not cached")).unwrap();
     }
 
+    /// GitHub after the rename: the old name redirects, and the release data
+    /// names the files under the new one.
+    struct AfterRename;
+
+    impl Transport for AfterRename {
+        fn get(&self, request: &Request<'_>) -> anyhow::Result<Response> {
+            const RELEASE: &str = "https://api.github.com/repositories/1/releases/1";
+            let file = |name: &str, size: u32| {
+                serde_json::json!({
+                    "name": name,
+                    "size": size,
+                    "browser_download_url":
+                        format!("{RENAMED_REPOSITORY}releases/download/v999.0.0/{name}"),
+                })
+            };
+            Ok(match request.url {
+                "https://api.github.com/repos/Niveeyy/spotifast/releases/tags/v999.0.0" => {
+                    Response::redirect(RELEASE)
+                }
+                RELEASE => Response::ok(std::io::Cursor::new(
+                    serde_json::json!({
+                        "tag_name": "v999.0.0",
+                        "html_url": format!("{RENAMED_REPOSITORY}releases/tag/v999.0.0"),
+                        "assets": [file("checksums.txt", 3), file("checksums.txt.sig", 64)],
+                    })
+                    .to_string(),
+                )),
+                url if url.starts_with(REPOSITORY) && url.ends_with(".sig") => {
+                    Response::ok(std::io::Cursor::new([0; 64]))
+                }
+                url if url.starts_with(REPOSITORY) => Response::ok(std::io::Cursor::new("abc")),
+                url => anyhow::bail!("unexpected request for {url}"),
+            })
+        }
+    }
+
+    #[test]
+    fn a_renamed_repository_still_offers_its_releases() {
+        let release = Release {
+            version: "999.0.0".into(),
+            url: String::new(),
+            published_at: None,
+        };
+        let error = |updater: Updater| match updater.verify(&release) {
+            Ok(_) => panic!("the made-up signature was accepted"),
+            Err(error) => format!("{error:#}"),
+        };
+        // The files are taken as this release's own, up to their signature.
+        let refused = error(Updater::new(CONFIG, Renamed(AfterRename)));
+        assert!(refused.contains("signature"), "{refused}");
+        // Without the old name put back, fastframe-update refuses them all.
+        let refused = error(Updater::new(CONFIG, AfterRename));
+        assert!(refused.contains("does not belong"), "{refused}");
+    }
+
     #[test]
     fn update_config_is_valid() {
         CONFIG.validate().unwrap();
@@ -516,8 +610,8 @@ mod tests {
         assert!(!install_kept(true, Some(VERSION), Vec::new()));
     }
 
-    /// Spotifast's releases stay on major version 0, so every release
-    /// installs on its own until the person turns it off or goes back.
+    /// A release on the running major version installs on its own until the
+    /// person turns it off or goes back.
     #[test]
     fn a_newer_release_installs_on_its_own_unless_the_person_went_back() {
         let major: u64 = VERSION.split('.').next().unwrap().parse().unwrap();
